@@ -16,33 +16,25 @@ import (
 type DnacSource struct {
 	common.Config
 
-	// Dnac fetched data. Initialized in init functions.
-	Sites                           map[string]dnac.ResponseSitesGetSiteResponse                // SiteID -> Site
-	Devices                         map[string]dnac.ResponseDevicesGetDeviceListResponse        // DeviceID -> Device
-	Interfaces                      map[string]dnac.ResponseDevicesGetAllInterfacesResponse     // InterfaceID -> Interface
-	Vlans                           map[int]dnac.ResponseDevicesGetDeviceInterfaceVLANsResponse // VlanID -> Vlan
-	WirelessLANInterfaceName2VlanID map[string]int                                              // InterfaceName -> VlanID
+	Sites                           map[string]dnac.ResponseSitesGetSiteResponse
+	Devices                         map[string]dnac.ResponseDevicesGetDeviceListResponse
+	Interfaces                      map[string]dnac.ResponseDevicesGetAllInterfacesResponse
+	Vlans                           map[int]dnac.ResponseDevicesGetDeviceInterfaceVLANsResponse
+	WirelessLANInterfaceName2VlanID map[string]int
 	SSID2WirelessProfileDetails     map[string]dnac.ResponseItemWirelessGetWirelessProfileProfileDetailsSSIDDetails
-	// SSID2WlanGroupName SSID -> WirelessLANGroup name
-	SSID2WlanGroupName map[string]string
-	// SSID2SecurityDetails WirelessLANName -> SSIDDetails
-	SSID2SecurityDetails map[string]dnac.ResponseItemWirelessGetEnterpriseSSIDSSIDDetails
+	SSID2WlanGroupName              map[string]string
+	SSID2SecurityDetails            map[string]dnac.ResponseItemWirelessGetEnterpriseSSIDSSIDDetails
 
-	// Relations between dnac data. Initialized in init functions.
-	Site2Parent           map[string]string          // Site ID -> Parent Site ID
-	Site2Devices          map[string]map[string]bool // Site ID - > set of device IDs
-	Device2Site           map[string]string          // Device ID -> Site ID
-	DeviceID2InterfaceIDs map[string][]string        // DeviceID -> []InterfaceID
+	Site2Parent           map[string]string
+	Site2Devices          map[string]map[string]bool
+	Device2Site           map[string]string
+	DeviceID2InterfaceIDs map[string][]string
 
-	// Netbox related data for easier access. Initialized in sync functions.
-	// DeviceID2isMissingPrimaryIP stores devices without primary IP. See ds.syncMissingDevicePrimaryIPs
 	DeviceID2isMissingPrimaryIP sync.Map
-	// VID2nbVlan: VlanID -> nbVlan
-	VID2nbVlan sync.Map
-	// SiteID2nbSite: SiteID -> nbSite
-	SiteID2nbSite           sync.Map
-	DeviceID2nbDevice       sync.Map // DeviceID -> nbDevice
-	InterfaceID2nbInterface sync.Map // InterfaceID -> nbInterface
+	VID2nbVlan                  sync.Map
+	SiteID2nbSite               sync.Map
+	DeviceID2nbDevice           sync.Map
+	InterfaceID2nbInterface     sync.Map
 }
 
 func (ds *DnacSource) Init() error {
@@ -63,7 +55,6 @@ func (ds *DnacSource) Init() error {
 	if err != nil {
 		return fmt.Errorf("creating dnac client: %s", err)
 	}
-	// Initialize items from vsphere API to local storage
 	initFunctions := []func(*dnac.Client) error{
 		ds.initSites,
 		ds.initMemberships,

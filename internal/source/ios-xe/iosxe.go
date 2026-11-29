@@ -16,15 +16,13 @@ import (
 type IOSXESource struct {
 	common.Config
 
-	// IOSXE fetched data. Initialized in init functions.
 	HardwareInfo hardwareReply
 	SystemInfo   systemReply
 	Interfaces   map[string]iface
 	ArpEntries   []arpEntry
 
-	// IOSXE synced data. Created in sync functions.
 	NBDevice     *objects.Device
-	NBInterfaces map[string]*objects.Interface // interfaceName -> netboxInterface
+	NBInterfaces map[string]*objects.Interface
 }
 
 func (is *IOSXESource) Init() error {
@@ -34,7 +32,6 @@ func (is *IOSXESource) Init() error {
 		options.WithAuthPassword(is.SourceConfig.Password),
 		options.WithPort(is.SourceConfig.Port),
 		options.WithAuthNoStrictKey(),
-		// See https://github.com/bl4ko/netbox-ssot/issues/498
 		options.WithSSHConfigFile("~/.ssh/config"),
 	)
 	if err != nil {
@@ -46,7 +43,6 @@ func (is *IOSXESource) Init() error {
 	}
 	defer d.Close()
 
-	// Initialize items from vsphere API to local storage
 	initFunctions := []func(*netconf.Driver) error{
 		is.initDeviceInfo,
 		is.initDeviceHardwareInfo,

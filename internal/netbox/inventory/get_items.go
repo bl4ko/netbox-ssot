@@ -7,9 +7,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/netbox/objects"
 )
 
-// GetTag returns the Tag for the given tagName.
-// It returns nil if the Tag is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetTag(tagName string) (*objects.Tag, bool) {
 	nbi.tagsLock.Lock()
 	defer nbi.tagsLock.Unlock()
@@ -20,9 +17,6 @@ func (nbi *NetboxInventory) GetTag(tagName string) (*objects.Tag, bool) {
 	return tag, true
 }
 
-// GetManufacturer returns the Manufacturer for the given manufacturerName.
-// It returns nil if the Manufacturer is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetManufacturer(manufacturerName string) (*objects.Manufacturer, bool) {
 	nbi.manufacturersLock.Lock()
 	defer nbi.manufacturersLock.Unlock()
@@ -33,9 +27,6 @@ func (nbi *NetboxInventory) GetManufacturer(manufacturerName string) (*objects.M
 	return manufacturer, true
 }
 
-// GetCustomField returns the CustomField for the given customFieldName.
-// It returns nil if the CustomField is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetCustomField(customFieldName string) (*objects.CustomField, bool) {
 	nbi.customFieldsLock.Lock()
 	defer nbi.customFieldsLock.Unlock()
@@ -47,9 +38,6 @@ func (nbi *NetboxInventory) GetCustomField(customFieldName string) (*objects.Cus
 	return customField, true
 }
 
-// GetVlan returns the VLAN for the given groupID and vlanID.
-// It returns nil if the VLAN is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVlan(groupID, vlanID int) (*objects.Vlan, bool) {
 	nbi.vlansLock.Lock()
 	defer nbi.vlansLock.Unlock()
@@ -66,9 +54,6 @@ func (nbi *NetboxInventory) GetVlan(groupID, vlanID int) (*objects.Vlan, bool) {
 	return vlan, true
 }
 
-// GetTenant returns the Tenant for the given tenantName.
-// It returns nil if the Tenant is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetTenant(tenantName string) (*objects.Tenant, bool) {
 	nbi.tenantsLock.Lock()
 	defer nbi.tenantsLock.Unlock()
@@ -79,9 +64,6 @@ func (nbi *NetboxInventory) GetTenant(tenantName string) (*objects.Tenant, bool)
 	return tenant, true
 }
 
-// GetSite returns the Site for the given siteName.
-// It returns nil if the Site is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetSite(siteName string) (*objects.Site, bool) {
 	nbi.sitesLock.Lock()
 	defer nbi.sitesLock.Unlock()
@@ -92,9 +74,6 @@ func (nbi *NetboxInventory) GetSite(siteName string) (*objects.Site, bool) {
 	return site, true
 }
 
-// GetSiteByID returns the Site for the given siteID.
-// It returns nil if the Site is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetSiteByID(siteID int) *objects.Site {
 	nbi.sitesLock.Lock()
 	defer nbi.sitesLock.Unlock()
@@ -106,9 +85,6 @@ func (nbi *NetboxInventory) GetSiteByID(siteID int) *objects.Site {
 	return nil
 }
 
-// GetVlanGroup returns the VlanGroup for the given vlanGroupName.
-// It returns nil if the VlanGroup is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVlanGroup(vlanGroupName string) (*objects.VlanGroup, bool) {
 	nbi.vlanGroupsLock.Lock()
 	defer nbi.vlanGroupsLock.Unlock()
@@ -119,9 +95,6 @@ func (nbi *NetboxInventory) GetVlanGroup(vlanGroupName string) (*objects.VlanGro
 	return vlanGroup, true
 }
 
-// GetClusterGroup returns the ClusterGroup for the given clusterGroupName.
-// It returns nil if the ClusterGroup is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetClusterGroup(clusterGroupName string) (*objects.ClusterGroup, bool) {
 	nbi.clusterGroupsLock.Lock()
 	defer nbi.clusterGroupsLock.Unlock()
@@ -132,9 +105,6 @@ func (nbi *NetboxInventory) GetClusterGroup(clusterGroupName string) (*objects.C
 	return clusterGroup, true
 }
 
-// GetCluster returns the Cluster for the given clusterName.
-// It returns nil if the Cluster is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetCluster(clusterName string) (*objects.Cluster, bool) {
 	nbi.clustersLock.Lock()
 	defer nbi.clustersLock.Unlock()
@@ -142,7 +112,6 @@ func (nbi *NetboxInventory) GetCluster(clusterName string) (*objects.Cluster, bo
 	if !clusterExists {
 		return nil, false
 	}
-	// Remove the cluster from the OrphanManager if found
 	return cluster, true
 }
 
@@ -166,9 +135,6 @@ func (nbi *NetboxInventory) GetDeviceRole(deviceRoleName string) (*objects.Devic
 	return deviceRole, true
 }
 
-// GetContactRole returns the ContactRole for the given contactRoleName.
-// It returns nil if the ContactRole is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetContactRole(contactRoleName string) (*objects.ContactRole, bool) {
 	nbi.contactRolesLock.Lock()
 	defer nbi.contactRolesLock.Unlock()
@@ -180,9 +146,6 @@ func (nbi *NetboxInventory) GetContactRole(contactRoleName string) (*objects.Con
 	return contactRole, true
 }
 
-// GetVirtualDeviceContext returns the VirtualDeviceContext for the given zoneName and deviceID.
-// It returns nil if the VirtualDeviceContext is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVirtualDeviceContext(
 	zoneName string,
 	deviceID int,
@@ -196,9 +159,6 @@ func (nbi *NetboxInventory) GetVirtualDeviceContext(
 	return vdc, true
 }
 
-// GetInterface returns the Interface for the given interfaceName and deviceID.
-// It returns nil if the Interface is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetInterface(
 	interfaceName string,
 	deviceID int,
@@ -213,9 +173,6 @@ func (nbi *NetboxInventory) GetInterface(
 	return iface, true
 }
 
-// GetContactAssignment returns the ContactAssignment for the given contentType, objectID, contactID and roleID.
-// It returns nil if the ContactAssignment is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetContactAssignment(
 	contentType constants.ContentType,
 	objectID int,
@@ -231,45 +188,30 @@ func (nbi *NetboxInventory) GetContactAssignment(
 	return contactAssignment, true
 }
 
-// GetInterfaceByID returns the Interface for the given interfaceID.
-// It returns nil if the Interface is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetInterfaceByID(interfaceID int) *objects.Interface {
 	nbi.interfacesLock.Lock()
 	defer nbi.interfacesLock.Unlock()
 	return nbi.interfacesIndexByID[interfaceID]
 }
 
-// GetVMInterfaceByID returns the VMInterface for the given vmInterfaceID.
-// It returns nil if the VMInterface is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVMInterfaceByID(vmInterfaceID int) *objects.VMInterface {
 	nbi.vmInterfacesLock.Lock()
 	defer nbi.vmInterfacesLock.Unlock()
 	return nbi.vmInterfacesIndexByID[vmInterfaceID]
 }
 
-// GetDeviceByID returns the Device for the given deviceID.
-// It returns nil if the Device is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetDeviceByID(deviceID int) *objects.Device {
 	nbi.devicesLock.Lock()
 	defer nbi.devicesLock.Unlock()
 	return nbi.devicesIndexByID[deviceID]
 }
 
-// GetVMByID returns the VirtualMachine for the given vmID.
-// It returns nil if the VirtualMachine is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVMByID(vmID int) *objects.VM {
 	nbi.vmsLock.Lock()
 	defer nbi.vmsLock.Unlock()
 	return nbi.vmsIndexByID[vmID]
 }
 
-// GetVMInterfaceByVMIDAndName returns the VMInterface for the given VM ID and interface name.
-// It returns nil if not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVMInterfaceByVMIDAndName(vmID int, ifaceName string) *objects.VMInterface {
 	nbi.vmInterfacesLock.Lock()
 	defer nbi.vmInterfacesLock.Unlock()
@@ -280,9 +222,6 @@ func (nbi *NetboxInventory) GetVMInterfaceByVMIDAndName(vmID int, ifaceName stri
 	return ifaces[ifaceName]
 }
 
-// GetIPAddressByAddress searches for an IP address matching the given IP (without mask).
-// Returns the IPAddress or nil if not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetIPAddressByAddress(ip string) *objects.IPAddress {
 	nbi.ipAddressesLock.Lock()
 	defer nbi.ipAddressesLock.Unlock()
@@ -290,7 +229,6 @@ func (nbi *NetboxInventory) GetIPAddressByAddress(ip string) *objects.IPAddress 
 		for _, ifaceNames := range objNames {
 			for _, addresses := range ifaceNames {
 				for addr, ipObj := range addresses {
-					// addr format is "vrf<ID>/<address>" (e.g. "vrf42/10.0.0.1/24") or "10.0.0.1/24"
 					addrIP := addr
 					if strings.HasPrefix(addrIP, "vrf") {
 						if idx := strings.Index(addrIP, "/"); idx != -1 {
@@ -310,9 +248,6 @@ func (nbi *NetboxInventory) GetIPAddressByAddress(ip string) *objects.IPAddress 
 	return nil
 }
 
-// GetVRF returns the VRF for the given vrfName.
-// It returns nil if the VRF is not found.
-// This function is thread-safe.
 func (nbi *NetboxInventory) GetVRF(vrfName string) (*objects.VRF, bool) {
 	nbi.vrfsLock.Lock()
 	defer nbi.vrfsLock.Unlock()

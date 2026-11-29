@@ -11,10 +11,7 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// syncVirtualServers syncs F5 BIG-IP virtual servers as VIP IP addresses in NetBox.
 func (fs *F5Source) syncVirtualServers(nbi *inventory.NetboxInventory) error {
-	// Resolve target object and interface if configured.
-	// Looks up as VM first, then as Device — works for both virtual and physical F5.
 	var assignedObjectType constants.ContentType
 	var assignedObjectID int
 	if err := fs.resolveTarget(nbi, &assignedObjectType, &assignedObjectID); err != nil {
@@ -48,7 +45,6 @@ func (fs *F5Source) syncVirtualServers(nbi *inventory.NetboxInventory) error {
 			description = fmt.Sprintf("F5 Virtual Server: %s", vs.Name)
 		}
 
-		// Check if the IP already exists with a different mask
 		existingIP := nbi.GetIPAddressByAddress(ip)
 		if existingIP != nil && existingIP.Address != fmt.Sprintf("%s/%d", ip, maskBits) {
 			fs.Logger.Warningf(
@@ -86,8 +82,6 @@ func (fs *F5Source) syncVirtualServers(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// resolveTarget looks up the source hostname IP in the NetBox inventory to find the
-// associated VM or Device, then resolves the targetInterface on it.
 func (fs *F5Source) resolveTarget(
 	nbi *inventory.NetboxInventory,
 	objType *constants.ContentType,
@@ -96,8 +90,6 @@ func (fs *F5Source) resolveTarget(
 	hostname := fs.SourceConfig.Hostname
 	ifaceName := fs.SourceConfig.TargetInterface
 
-	// Lookup the IP address of the hostname in the NetBox inventory
-	// to find which VM or Device it belongs to.
 	ipObj := nbi.GetIPAddressByAddress(hostname)
 	if ipObj == nil {
 		fs.Logger.Warningf(fs.Ctx, "hostname IP %s not found in NetBox inventory, VIPs will be unassigned", hostname)
@@ -154,14 +146,10 @@ func (fs *F5Source) resolveTarget(
 	return nil
 }
 
-// parseDestination extracts IP and mask bits from F5 destination format.
-// F5 destination format: "/partition/address:port" or "/partition/address%route-domain:port".
 func parseDestination(destination, mask string) (string, int, error) {
-	// Remove partition prefix: "/Common/10.0.0.1:80" -> "10.0.0.1:80"
 	parts := strings.Split(destination, "/")
 	addrPort := parts[len(parts)-1]
 
-	// Remove route domain if present: "10.0.0.1%1:80" -> "10.0.0.1:80"
 	if idx := strings.Index(addrPort, "%"); idx != -1 {
 		rest := ""
 		if colonIdx := strings.LastIndex(addrPort, ":"); colonIdx > idx {
@@ -170,7 +158,6 @@ func parseDestination(destination, mask string) (string, int, error) {
 		addrPort = addrPort[:idx] + rest
 	}
 
-	// Split address and port: "10.0.0.1:80" -> "10.0.0.1"
 	var ip string
 	if strings.Contains(addrPort, ":") {
 		lastColon := strings.LastIndex(addrPort, ":")
@@ -179,7 +166,6 @@ func parseDestination(destination, mask string) (string, int, error) {
 		ip = addrPort
 	}
 
-	// Handle IPv6 brackets
 	ip = strings.TrimPrefix(ip, "[")
 	ip = strings.TrimSuffix(ip, "]")
 
@@ -189,7 +175,6 @@ func parseDestination(destination, mask string) (string, int, error) {
 
 	maskBits, err := utils.MaskToBits(mask)
 	if err != nil {
-		// Default to /32 for individual VIPs
 		maskBits = constants.MaxIPv4MaskBits
 		if strings.Contains(ip, ":") {
 			maskBits = constants.MaxIPv6MaskBits

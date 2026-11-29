@@ -11,9 +11,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// Function that matches cluster to tenant using regexRelationsMap.
-//
-// In case there is no match or regexRelations is nil, it will return nil.
 func MatchClusterToTenant(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -44,9 +41,6 @@ func MatchClusterToTenant(
 	return nil, nil
 }
 
-// Function that matches cluster to tenant using regexRelationsMap.
-//
-// In case there is no match or regexRelations is nil, it will return nil.
 func MatchClusterToSite(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -77,10 +71,6 @@ func MatchClusterToSite(
 	return nil, nil
 }
 
-// Function that matches vlanName to vlanGroupName using regexRelationsMap.
-//
-// If no match is found and defaultGroupName is non-empty, a VLAN group with that name is created.
-// Otherwise falls back to the default site-scoped VLAN group.
 func MatchVlanToGroup(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -153,9 +143,6 @@ func MatchVlanToGroup(
 	return createFallbackGroup()
 }
 
-// Function that matches vlanName to tenant using vlanTenantRelations regex relations map.
-//
-// In case there is no match or vlanTenantRelations is nil, it will return nil.
 func MatchVlanToTenant(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -187,9 +174,6 @@ func MatchVlanToTenant(
 	return nil, nil
 }
 
-// MathcVlanToSite matches vlanName to Site using vlanSiteRelations.
-//
-// In case there is no match or vlanSiteRelations is nil, it returns nil.
 func MatchVlanToSite(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -220,9 +204,6 @@ func MatchVlanToSite(
 	return nil, nil
 }
 
-// Function that matches Host from hostName to Site using hostSiteRelations.
-//
-// In case that there is not match or hostSiteRelations is nil, it will return default site.
 func MatchHostToSite(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -250,9 +231,6 @@ func MatchHostToSite(
 	return site, nil
 }
 
-// Function that matches Host from hostName to Tenant using hostTenantRelations.
-//
-// In case that there is not match or hostTenantRelations is nil, it will return nil.
 func MatchHostToTenant(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -279,9 +257,6 @@ func MatchHostToTenant(
 	return nil, nil
 }
 
-// MatchHostToRole matches Host from hostName to DeviceRole using hostRoleRelations.
-//
-// In case that there is not match or hostRoleRelations is nil, it will return nil.
 func MatchHostToRole(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -308,9 +283,6 @@ func MatchHostToRole(
 	return nil, nil
 }
 
-// Function that matches Vm from vmName to Tenant using vmTenantRelations.
-//
-// In case that there is not match or hostTenantRelations is nil, it will return nil.
 func MatchVMToTenant(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -341,9 +313,6 @@ func MatchVMToTenant(
 	return nil, nil
 }
 
-// MatchVMToRole matches VM from vmName to DeviceRole using vmRoleRelations.
-//
-// In case that there is not match or hostRoleRelations is nil, it will return nil.
 func MatchVMToRole(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -370,7 +339,6 @@ func MatchVMToRole(
 	return nil, nil
 }
 
-// CreateMACAddressForObjectType creates MAC address for object type.
 func CreateMACAddressForObjectType(
 	ctx context.Context,
 	nbi *inventory.NetboxInventory,
@@ -447,10 +415,6 @@ func SetPrimaryMACForInterface(
 	return nil
 }
 
-// MatchIPToVRF matches an IP address to a VRF using ipVrfRelations regex map.
-// The IP can be in CIDR format ("10.0.0.1/24") or plain ("10.0.0.1").
-//
-// In case there is no match or ipVrfRelations is nil, it returns nil (global routing table).
 func MatchIPToVRF(
 	_ context.Context,
 	nbi *inventory.NetboxInventory,
@@ -460,7 +424,6 @@ func MatchIPToVRF(
 	if ipVrfRelations == nil {
 		return nil, nil
 	}
-	// Strip mask if present: "10.0.0.1/24" -> "10.0.0.1"
 	ip := ipAddress
 	if idx := strings.Index(ipAddress, "/"); idx != -1 {
 		ip = ipAddress[:idx]

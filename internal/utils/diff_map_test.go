@@ -1317,7 +1317,6 @@ func TestMergeTagSlices(t *testing.T) {
 			if changed != tt.wantChanged {
 				t.Errorf("mergeTagSlices() changed = %v, want %v", changed, tt.wantChanged)
 			}
-			// Compare as sets since order is not guaranteed
 			resultSet := make(map[int]bool)
 			for _, r := range result {
 				resultSet[r.ID] = true
@@ -1491,7 +1490,6 @@ func TestAddMapDiffSanitizesExistingObjectTypeCustomFields(t *testing.T) {
 	})
 	diffMap := make(map[string]interface{})
 
-	// Force a diff by changing source value
 	newMapWithDiff := reflect.ValueOf(map[string]interface{}{
 		"source": "vcenter008",
 	})
@@ -1503,7 +1501,6 @@ func TestAddMapDiffSanitizesExistingObjectTypeCustomFields(t *testing.T) {
 	if !ok {
 		t.Fatal("expected custom_fields in diffMap")
 	}
-	// site_ref should be sanitized to just the ID, not the full nested object
 	siteRef := cf["site_ref"]
 	if siteRefMap, isMap := siteRef.(map[string]interface{}); isMap {
 		t.Errorf("site_ref should be sanitized to ID, got nested object: %v", siteRefMap)

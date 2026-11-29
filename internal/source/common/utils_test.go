@@ -21,8 +21,6 @@ func testCtx() context.Context {
 	return context.WithValue(context.Background(), constants.CtxSourceKey, "test")
 }
 
-// --- Nil relations tests ---
-
 func TestMatchClusterToTenant_NilRelations(t *testing.T) {
 	t.Parallel()
 	tenant, err := MatchClusterToTenant(context.Background(), nil, "test-cluster", nil)
@@ -132,8 +130,6 @@ func TestMatchIPToVRF_NilRelations(t *testing.T) {
 		t.Errorf("expected nil VRF for nil relations, got %v", vrf)
 	}
 }
-
-// --- No match tests ---
 
 func TestMatchClusterToTenant_NoMatch(t *testing.T) {
 	t.Parallel()
@@ -261,8 +257,6 @@ func TestMatchVlanToSite_NoMatch(t *testing.T) {
 	}
 }
 
-// --- Invalid regex tests ---
-
 func TestMatchClusterToTenant_InvalidRegex(t *testing.T) {
 	t.Parallel()
 	relations := map[string]string{
@@ -373,8 +367,6 @@ func TestMatchIPToVRF_InvalidRegex(t *testing.T) {
 	}
 }
 
-// --- Match with existing object (found in inventory) ---
-
 func TestMatchClusterToTenant_MatchExisting(t *testing.T) {
 	setupMockServer(t)
 	nbi := inventory.MockInventory
@@ -464,8 +456,6 @@ func TestMatchVMToTenant_MatchExisting(t *testing.T) {
 		t.Errorf("expected tenant name 'existing_tenant1', got %q", tenant.Name)
 	}
 }
-
-// --- Match with new object (not in inventory, triggers Create) ---
 
 func TestMatchClusterToTenant_MatchNew(t *testing.T) {
 	setupMockServer(t)
@@ -602,8 +592,6 @@ func TestMatchVlanToTenant_MatchNew(t *testing.T) {
 	}
 }
 
-// --- MatchHostToSite with no match returns default site ---
-
 func TestMatchHostToSite_NoMatchReturnsDefault(t *testing.T) {
 	setupMockServer(t)
 	nbi := inventory.MockInventory
@@ -614,20 +602,16 @@ func TestMatchHostToSite_NoMatchReturnsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// No match and no default site in inventory → returns nil
 	if site != nil {
 		t.Errorf("expected nil site when no match and no default site, got %v", site)
 	}
 }
-
-// --- MatchIPToVRF with CIDR stripping ---
 
 func TestMatchIPToVRF_CIDRStripped(t *testing.T) {
 	t.Parallel()
 	relations := map[string]string{
 		"^10\\.0\\..*$": "internal-vrf",
 	}
-	// VRF matches but doesn't exist in inventory → error
 	_, err := MatchIPToVRF(context.Background(), inventory.MockInventory, "10.0.0.1/24", relations)
 	if err == nil {
 		t.Fatal("expected error for VRF not found in inventory, got nil")
@@ -661,8 +645,6 @@ func TestMatchIPToVRF_VRFNotInInventory(t *testing.T) {
 		Name:         "test-vrf",
 	}
 }
-
-// --- MatchVlanToGroup tests ---
 
 func TestMatchVlanToGroup_DefaultGroupName_NilRelations(t *testing.T) {
 	setupMockServer(t)
@@ -718,7 +700,6 @@ func TestMatchVlanToGroup_RelationMatchOverridesDefault(t *testing.T) {
 func TestMatchVlanToGroup_EmptyDefault_NilRelations(t *testing.T) {
 	setupMockServer(t)
 	nbi := inventory.MockInventory
-	// empty defaultGroupName → falls back to site-scoped default group
 	vlanGroup, err := MatchVlanToGroup(testCtx(), nbi, "ovirtmgmt", nil, nil, nil, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

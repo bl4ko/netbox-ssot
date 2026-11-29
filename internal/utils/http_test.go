@@ -11,13 +11,11 @@ func TestNewHTTPClient(t *testing.T) {
 		t.Errorf("not expecting error, but got: %s", err)
 	}
 
-	// wrong path
 	_, err = NewHTTPClient(true, "\\//")
 	if err == nil {
 		t.Error("expected error but got none")
 	}
 
-	// Check if `InsecureSkipVerify` is set correctly
 	insecureClient, err := NewHTTPClient(false, "")
 	if err != nil {
 		t.Fatalf("Expected no error, got %v", err)
@@ -27,7 +25,6 @@ func TestNewHTTPClient(t *testing.T) {
 		t.Errorf("expected InsecureSkipVerify to be true, got false")
 	}
 
-	// Check if RootCAs is set when expected
 	certClient, err := NewHTTPClient(true, "")
 	if err != nil {
 		t.Fatalf("Expected no error, got %v", err)
