@@ -40,18 +40,14 @@ LABEL \
   org.opencontainers.image.title="Netbox-ssot" \
   org.opencontainers.image.description="Microservice for syncing Netbox with multiple external sources."
 
-# Upgrade base packages to pick up security fixes and install openssh for netconf
 RUN apk upgrade --no-cache && apk add --no-cache openssh
 
-# Create a netbox user and group
 RUN addgroup -S -g 10001 netbox && \
   adduser -S -u 10001 -G netbox netbox && \
   mkdir -p /app && \
   chown -R netbox:netbox /app
 USER netbox:netbox
 
-# Also allow deprecated ssh algorithims for older devices
-# See https://github.com/bl4ko/netbox-ssot/issues/498
 RUN mkdir -p /home/netbox/.ssh/ && \
 cat <<EOF > /home/netbox/.ssh/config
 Host *

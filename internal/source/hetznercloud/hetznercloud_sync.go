@@ -207,8 +207,6 @@ func (hcs *Source) syncServer(
 		ones, _ := server.PublicNet.IPv6.Network.Mask.Size()
 
 		ipStr := server.PublicNet.IPv6.IP.String()
-		// Hetzner returns the IPv6 network (e.g., 2a01:4f8:x:y::) for the server.
-		// Append "1" to represent the host IP inside the /64 block.
 		if strings.HasSuffix(ipStr, "::") {
 			ipStr += "1"
 		}

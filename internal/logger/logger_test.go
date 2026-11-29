@@ -10,7 +10,6 @@ import (
 )
 
 func TestLoggerCreationForCustomFile(t *testing.T) {
-	// We create logger with dest: "" (stdout) and logLevel: DEBUG
 	testCtx := context.WithValue(context.Background(), constants.CtxSourceKey, "test")
 	logger, err := New("/tmp/test", DEBUG)
 	if err != nil {
@@ -62,7 +61,6 @@ func TestLoggerCreationForCustomFile(t *testing.T) {
 }
 
 func TestLoggerCreationForStdout(t *testing.T) {
-	// We create logger with dest: "" (stdout) and logLevel: DEBUG
 	testCtx := context.WithValue(context.Background(), constants.CtxSourceKey, "test")
 	logger, err := New("", DEBUG)
 	if err != nil {
@@ -114,7 +112,6 @@ func TestLoggerCreationForStdout(t *testing.T) {
 }
 
 func TestLoggerCreationWithWrongPath(t *testing.T) {
-	// We create logger with dest: "" (stdout) and logLevel: DEBUG
 	wrongFileName := "///wrongPath///"
 	_, err := New(wrongFileName, DEBUG)
 	if err == nil {
@@ -132,7 +129,6 @@ func TestHighLoggerLevel(t *testing.T) {
 	l.SetOutput(buffer)
 	l.Debug(testCtx, "Test DEBUG")
 	l.Debugf(testCtx, "Test DEBUG")
-	// we need to ensure that the buffer is empty (no output)
 	if buffer.String() != "" {
 		t.Errorf("Buffer should be empty")
 	}
@@ -162,7 +158,6 @@ func TestLogPrefixForDebugOnly(t *testing.T) {
 		t.Errorf("Error creating logger: %v", err)
 	}
 
-	// Create a buffer to hold stdout
 	buf := new(bytes.Buffer)
 	l.SetOutput(buf)
 
@@ -170,7 +165,6 @@ func TestLogPrefixForDebugOnly(t *testing.T) {
 
 	output := buf.String()
 
-	// Check if the output contains the file prefix
 	if strings.Contains(output, "logger_test.go:") {
 		t.Errorf("Expected no file prefix, but got one")
 	}
@@ -182,17 +176,14 @@ func TestOutputUnknownCaller(t *testing.T) {
 		t.Errorf("Error creating logger: %v", err)
 	}
 
-	// Create a buffer to hold stdout
 	buf := new(bytes.Buffer)
 	l.SetOutput(buf)
 
-	// Larger call depth than stack
 	largCallDepth := 999999
 	l.Output(largCallDepth, "test message")
 
 	output := buf.String()
 
-	// Check if the output contains "???"
 	if !strings.Contains(output, "???") {
 		t.Errorf("Expected \"???\" in output, but didn't get it")
 	}

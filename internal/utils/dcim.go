@@ -8,21 +8,14 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 )
 
-// extractCPUArch extracts the CPU architecture from an input string.
-// If no CPU architecture was found, empty string is returned.
 func ExtractCPUArch(input string) string {
-	// Define a regular expression pattern to match common CPU architectures
 	re := regexp.MustCompile(`(?:x86_64|i[3-6]86|aarch64|arm64|ppc64le|s390x|mips64|riscv64)`)
 
-	// Find the first match
 	match := re.FindString(input)
 
 	return match
 }
 
-// CPUArchToBits maps cpu architecture to corresponding bits of the architecture:
-// x86_64 -> 64-bit, arm -> 32-bit....
-// CPUArchToBits maps cpu architecture to corresponding bits of the architecture.
 func CPUArchToBits(arch string) string {
 	archMap := map[string]string{
 		"x86_64":  "64-bit",
@@ -47,9 +40,6 @@ func CPUArchToBits(arch string) string {
 	return arch
 }
 
-// Function that takes osDistribution (Linux, Windows, ...), osMajorVersion (8, 9, 10, ...)
-// and cpuArch (x86_64, or 64bit, ....) and generates universal platform name in the format of
-// "osDistrbution osMajorVersion (cpuArch)".
 func GeneratePlatformName(osDistribution string, osMajorVersion string, cpuArch string) string {
 	if osDistribution != "" {
 		osDistribution = SerializeOSName(osDistribution)
@@ -62,7 +52,6 @@ func GeneratePlatformName(osDistribution string, osMajorVersion string, cpuArch 
 	}
 
 	if cpuArch != "" {
-		// Check if cpuArch was extreacted from osDistribution
 		if !strings.Contains(osDistribution, "(") {
 			cpuArch = fmt.Sprintf(" (%s)", CPUArchToBits(cpuArch))
 		} else {
@@ -73,16 +62,12 @@ func GeneratePlatformName(osDistribution string, osMajorVersion string, cpuArch 
 	return fmt.Sprintf("%s%s%s", osDistribution, osMajorVersion, cpuArch)
 }
 
-// GenerateDeviceTypeSlug generates a device type slug from the given manufacturer and model.
 func GenerateDeviceTypeSlug(manufacturerName string, modelName string) string {
 	manufacturerSlug := Slugify(manufacturerName)
 	modelSlug := Slugify(modelName)
 	return fmt.Sprintf("%s-%s", manufacturerSlug, modelSlug)
 }
 
-// ManufacturerMap maps regex of manufacturer names to manufacturer name.
-// Manufacturer names are compatible with device type library. See
-// internal/devices/combined_data.go for more info.
 var ManufacturerMap = map[string]string{
 	".*Cisco.*":    "Cisco",
 	".*Fortinet.*": "Fortinet",
@@ -99,7 +84,6 @@ var ManufacturerMap = map[string]string{
 	".*Samsung.*":  "Samsung",
 }
 
-// GetManufactuerFromString returns manufacturer name from the given string.
 func SerializeManufacturerName(manufacturer string) string {
 	for regex, name := range ManufacturerMap {
 		matched, _ := regexp.MatchString(regex, manufacturer)
@@ -110,7 +94,6 @@ func SerializeManufacturerName(manufacturer string) string {
 	return manufacturer
 }
 
-// SpecificOSMap maps regex of OS names to serialized OS names.
 var SpecificOSMap = map[string]string{
 	"rhcos_x64":                           "RHCOS (64bit)",
 	".*Red Hat Enterprise Linux CoreOS.*": "RHCOS",
@@ -125,7 +108,6 @@ var SpecificOSMap = map[string]string{
 	"Microsoft Windows Server": "Microsoft Windows Server",
 }
 
-// Universal OSMap maps regex of OS names to serialized OS names.
 var UniversalOSMap = map[string]string{
 	".*Red Hat Enterprise Linux.*": "RHEL",
 
@@ -144,7 +126,6 @@ var UniversalOSMap = map[string]string{
 	".*Ubuntu.*": "Ubuntu Linux",
 }
 
-// SerializeOSName returns serialized OS name from the given string.
 func SerializeOSName(os string) string {
 	if os == constants.DefaultOSName {
 		return os

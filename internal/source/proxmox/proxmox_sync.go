@@ -14,9 +14,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// parseDiskSizeMiB parses a proxmox disk config token (e.g. "size=32G") and
-// returns the size in MiB. It returns 0 when item is not a size token or the
-// value cannot be parsed.
 func parseDiskSizeMiB(item string) int {
 	if !strings.Contains(item, "size") {
 		return 0
@@ -78,8 +75,6 @@ func (ps *ProxmoxSource) syncCluster(nbi *inventory.NetboxInventory) error {
 		return fmt.Errorf("add cluster type %+v: %s", clusterTypeStruct, err)
 	}
 
-	// Check if proxmox is running standalone node.
-	// in that case cluster name is empty and should set SourceConfig.Name for Cluster.Name
 	if ps.Cluster.Name == "" {
 		ps.Cluster.Name = ps.SourceConfig.Name
 	}
@@ -110,7 +105,6 @@ func (ps *ProxmoxSource) syncNodes(nbi *inventory.NetboxInventory) error {
 	for _, node := range ps.Nodes {
 		var hostSite *objects.Site
 
-		// Add domain name suffix if needed
 		if ps.SourceConfig.AssignDomainName != "" {
 			node.Name += ps.SourceConfig.AssignDomainName
 		}
@@ -142,8 +136,6 @@ func (ps *ProxmoxSource) syncNodes(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("match host to tenant: %s", err)
 		}
 
-		// Manufacturer
-		// TODO: find a way to get device type info from proxmox
 		manufacturerStruct := &objects.Manufacturer{
 			NetboxObject: objects.NetboxObject{
 				Description: constants.DefaultManufacturerDescription,
@@ -156,7 +148,6 @@ func (ps *ProxmoxSource) syncNodes(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("adding host manufacturer %+v: %s", manufacturerStruct, err)
 		}
 
-		// DeviceType
 		deviceTypeStruct := &objects.DeviceType{
 			NetboxObject: objects.NetboxObject{
 				Description: constants.DefaultDeviceTypeDescription,
@@ -170,8 +161,6 @@ func (ps *ProxmoxSource) syncNodes(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("adding host device type %+v: %s", deviceTypeStruct, err)
 		}
 
-		// Match host to a role. First test if user provided relations, if not
-		// use default server role.
 		var hostRole *objects.DeviceRole
 		if len(ps.SourceConfig.HostRoleRelations) > 0 {
 			hostRole, err = common.MatchHostToRole(
@@ -191,9 +180,6 @@ func (ps *ProxmoxSource) syncNodes(nbi *inventory.NetboxInventory) error {
 			}
 		}
 
-		// Add IgnoreDeviceTypeTag since Proxmox API doesn't expose hardware
-		// manufacturer/model info, so we use generic defaults. This tag tells
-		// AddDevice to preserve any manually-set device type in NetBox.
 		deviceTags := ps.GetSourceTags()
 		deviceTags = append(deviceTags, nbi.IgnoreDeviceTypeTag)
 
@@ -254,10 +240,7 @@ func (ps *ProxmoxSource) syncNodeNetworks(
 			Device: nbHost,
 			Name:   nodeNetwork.Iface,
 			Status: active,
-			Type:   &objects.OtherInterfaceType, // TODO
-			// Speed: TODO
-			// Mode: TODO
-			// TaggedVlans: TODO
+			Type:   &objects.OtherInterfaceType,
 		})
 		if err != nil {
 			return fmt.Errorf("add host interface: %s", err)
@@ -266,36 +249,29 @@ func (ps *ProxmoxSource) syncNodeNetworks(
 	return nil
 }
 
-// Function that synces proxmox vms to the netbox inventory.
 func (ps *ProxmoxSource) syncVMs(nbi *inventory.NetboxInventory) error {
-	// Maximum number of goroutines to run concurrently
 	const maxGoroutines = 50
-	// Use a guard channel as semaphore to limit the number of goroutines
 	guard := make(chan struct{}, maxGoroutines)
-	// Use errChan to collect errors from goroutines
 	totalVMs := 0
 	for _, vms := range ps.Vms {
 		totalVMs += len(vms)
 	}
 	errChan := make(chan error, totalVMs)
-	// Use a WaitGroup to wait for all goroutines to complete
 	var wg sync.WaitGroup
 
 	for nodeName, vms := range ps.Vms {
-		// Add domain name suffix if needed
 		if ps.SourceConfig.AssignDomainName != "" {
 			nodeName += ps.SourceConfig.AssignDomainName
 		}
 		nbHost := ps.NetboxNodes[nodeName]
 
-		// Iterate over each VM and start a goroutine to sync it
 		for _, vm := range vms {
-			guard <- struct{}{} // Block if maxGoroutines are running
+			guard <- struct{}{}
 			wg.Add(1)
 
 			go func(vm *proxmox.VirtualMachine, nbHost *objects.Device) {
 				defer wg.Done()
-				defer func() { <-guard }() // Release one spot in the semaphore
+				defer func() { <-guard }()
 
 				err := ps.syncVM(nbi, vm, nbHost)
 				if err != nil {
@@ -305,7 +281,6 @@ func (ps *ProxmoxSource) syncVMs(nbi *inventory.NetboxInventory) error {
 		}
 	}
 
-	// Wait for all goroutines to complete
 	wg.Wait()
 	close(errChan)
 	close(guard)
@@ -330,13 +305,11 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		return nil
 	}
 
-	// Determine VM status
 	vmStatus := &objects.VMStatusActive
 	if vm.Status == "stopped" {
 		vmStatus = &objects.VMStatusOffline
 	}
 
-	// Determine VM platform
 	var vmAgentOsInfo *proxmox.AgentOsInfo
 	if vm.Status == "running" {
 		vmAgentOsInfo, _ = vm.AgentOsInfo(ps.Ctx)
@@ -363,13 +336,11 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		return fmt.Errorf("failed to add vm's %+v platform: %s", vm, err)
 	}
 
-	// Determine VM tenant
 	vmTenant, err := common.MatchVMToTenant(ps.Ctx, nbi, vm.Name, ps.SourceConfig.VMTenantRelations)
 	if err != nil {
 		return fmt.Errorf("failed to match vm to tenant: %s", err)
 	}
 
-	// Determine VM role
 	var vmRole *objects.DeviceRole
 	if len(ps.SourceConfig.VMRoleRelations) > 0 {
 		vmRole, err = common.MatchVMToRole(ps.Ctx, nbi, vm.Name, ps.SourceConfig.VMRoleRelations)
@@ -385,11 +356,9 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		}
 	}
 
-	// Fetch VM disks
 	vmDisks := make([]*objects.VirtualDisk, 0)
 	vmTotalDiskSizeMiB := 0
 
-	// Fetch VirtIOs disks
 	if len(vm.VirtualMachineConfig.VirtIOs) > 0 {
 		for _, disk := range vm.VirtualMachineConfig.VirtIOs {
 			diskData := strings.Split(disk, ",")
@@ -397,7 +366,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 			diskSize := 0
 
 			for index, item := range diskData {
-				// First element is disk name/path
 				if index == 0 {
 					continue
 				}
@@ -408,7 +376,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 				}
 			}
 
-			// Can't add disk with size == 0
 			if diskSize == 0 {
 				continue
 			}
@@ -431,7 +398,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		}
 	}
 
-	// Fetch SCSIs disks
 	if len(vm.VirtualMachineConfig.SCSIs) > 0 {
 		for _, disk := range vm.VirtualMachineConfig.SCSIs {
 			diskData := strings.Split(disk, ",")
@@ -439,7 +405,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 			diskSize := 0
 
 			for index, item := range diskData {
-				// First element is disk name/path
 				if index == 0 {
 					continue
 				}
@@ -450,7 +415,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 				}
 			}
 
-			// Can't add disk with size == 0
 			if diskSize == 0 {
 				continue
 			}
@@ -473,7 +437,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		}
 	}
 
-	// Fetch SATAs disks
 	if len(vm.VirtualMachineConfig.SATAs) > 0 {
 		for _, disk := range vm.VirtualMachineConfig.SATAs {
 			diskData := strings.Split(disk, ",")
@@ -481,7 +444,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 			diskSize := 0
 
 			for index, item := range diskData {
-				// First element is disk name/path
 				if index == 0 {
 					continue
 				}
@@ -492,7 +454,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 				}
 			}
 
-			// Can't add disk with size == 0
 			if diskSize == 0 {
 				continue
 			}
@@ -515,7 +476,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		}
 	}
 
-	// Fetch IDEs disks
 	if len(vm.VirtualMachineConfig.IDEs) > 0 {
 		for _, disk := range vm.VirtualMachineConfig.IDEs {
 			diskData := strings.Split(disk, ",")
@@ -523,7 +483,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 			diskSize := 0
 
 			for index, item := range diskData {
-				// First element is disk name/path
 				if index == 0 {
 					continue
 				}
@@ -534,7 +493,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 				}
 			}
 
-			// Can't add disk with size == 0
 			if diskSize == 0 {
 				continue
 			}
@@ -557,7 +515,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		}
 	}
 
-	// Compute final VM disk size
 	if vmTotalDiskSizeMiB == 0 {
 		vmTotalDiskSizeMiB = int((vm.MaxDisk / constants.GiB) * 1000) //nolint:gosec,mnd // MaxDisk/GiB fits in int
 	}
@@ -569,7 +526,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		vmTotalDiskSizeMiB,
 	)
 
-	// Fetch VM tags
 	newTags := ps.GetSourceTags()
 
 	if vm.Tags != "" && vm.Tags != " " {
@@ -589,7 +545,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		}
 	}
 
-	// Add VM to Netbox
 	vmStruct := &objects.VM{
 		NetboxObject: objects.NetboxObject{
 			Tags: newTags,
@@ -599,7 +554,7 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 			},
 		},
 		Name:     vm.Name,
-		Cluster:  ps.NetboxCluster, // Default single proxmox cluster
+		Cluster:  ps.NetboxCluster,
 		Site:     nbHost.Site,
 		Tenant:   vmTenant,
 		Status:   vmStatus,
@@ -608,7 +563,6 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		VCPUs:    float32(vm.CPUs),
 		Memory:   int(vm.MaxMem / constants.MiB), //nolint:gosec
 		Role:     vmRole,
-		// Disk:     vmTotalDiskSizeMiB,
 	}
 
 	nbVM, err := nbi.AddVM(ps.Ctx, vmStruct)
@@ -616,13 +570,11 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		return fmt.Errorf("failed to add vm: %s %s", vm.Name, err)
 	}
 
-	// Sync VM networks
 	err = ps.syncVMNetworks(nbi, nbVM)
 	if err != nil {
 		return fmt.Errorf("failed to sync vm's %+v networks: %s", nbVM, err)
 	}
 
-	// Sync VM disks
 	if !ps.SourceConfig.IgnoreVMDisks {
 		err = ps.syncVMDisks(nbi, nbVM, vmDisks)
 		if err != nil {
@@ -680,7 +632,6 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 				ps.SourceConfig.IgnoredSubnets,
 			) {
 				ipAddress.IPAddress = utils.RemoveZoneIndexFromIPAddress(ipAddress.IPAddress)
-				// VRF
 				ipVRF, err := common.MatchIPToVRF(ps.Ctx, nbi, ipAddress.IPAddress, ps.SourceConfig.IPVrfRelations)
 				if err != nil {
 					ps.Logger.Warningf(ps.Ctx, "match ip to vrf for %s: %s", ipAddress.IPAddress, err)
@@ -697,7 +648,7 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 					Tenant:             nbVM.Tenant,
 					AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 					AssignedObjectID:   nbVMIface.ID,
-					Status:             &objects.IPAddressStatusActive, //TODO: this is hardcoded
+					Status:             &objects.IPAddressStatusActive,
 					VRF:                ipVRF,
 				}
 				nbIPAddress, err := nbi.AddIPAddress(ps.Ctx, ipAddressStruct)
@@ -744,15 +695,12 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 			}
 		}
 	}
-	// From all IPv4 addresses and IPv6 addresses determine primary ips
 	if len(vmIPv4Addresses) > 0 || len(vmIPv6Addresses) > 0 {
 		nbVMCopy := *nbVM
 		if len(vmIPv4Addresses) > 0 {
-			// TODO: add criteria for primary IPv4
 			nbVMCopy.PrimaryIPv4 = vmIPv4Addresses[0]
 		}
 		if len(vmIPv6Addresses) > 0 {
-			// TODO add criteria for primary IPv6
 			nbVMCopy.PrimaryIPv6 = vmIPv6Addresses[0]
 		}
 		_, err := nbi.AddVM(ps.Ctx, &nbVMCopy)
@@ -763,7 +711,6 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 	return nil
 }
 
-// syncVMDisks syncs VM's disks to Netbox.
 func (ps *ProxmoxSource) syncVMDisks(
 	nbi *inventory.NetboxInventory,
 	vm *objects.VM,
@@ -779,28 +726,23 @@ func (ps *ProxmoxSource) syncVMDisks(
 	return nil
 }
 
-// Function that synces proxmox containers to the netbox inventory.
 func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 	if len(ps.Containers) > 0 {
-		// Create container role
 		containerRole, err := nbi.AddContainerDeviceRole(ps.Ctx)
 		if err != nil {
 			return fmt.Errorf("create container role: %s", err)
 		}
 		for nodeName, containers := range ps.Containers {
-			// Add domain name suffix if needed
 			if ps.SourceConfig.AssignDomainName != "" {
 				nodeName += ps.SourceConfig.AssignDomainName
 			}
 
 			nbHost := ps.NetboxNodes[nodeName]
 			for _, container := range containers {
-				// Determine Container status
 				containerStatus := &objects.VMStatusActive
 				if container.Status == "stopped" {
 					containerStatus = &objects.VMStatusOffline
 				}
-				// Determine Container tenant
 				vmTenant, err := common.MatchVMToTenant(
 					ps.Ctx,
 					nbi,
@@ -811,7 +753,6 @@ func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 					return fmt.Errorf("match vm to tenant: %s", err)
 				}
 
-				// Fetch CT tags
 				newTags := ps.GetSourceTags()
 
 				if rawTags := strings.TrimSpace(container.Tags); rawTags != "" {
@@ -841,7 +782,7 @@ func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 					},
 					Host:    nbHost,
 					Role:    containerRole,
-					Cluster: ps.NetboxCluster, // Default single proxmox cluster
+					Cluster: ps.NetboxCluster,
 					Tenant:  vmTenant,
 					VCPUs:   float32(container.CPUs),
 					Memory:  int(container.MaxMem / constants.MiB),  //nolint:gosec
@@ -907,15 +848,12 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 			}
 		}
 
-		// Check if IPv4 address is present
 		if utils.IsPermittedIPAddress(
 			containerIface.Inet,
 			ps.SourceConfig.PermittedSubnets,
 			ps.SourceConfig.IgnoredSubnets,
 		) {
-			// Check if IPv4 address is present
 			if containerIface.Inet != "" {
-				// VRF
 				ipVRF, err := common.MatchIPToVRF(ps.Ctx, nbi, containerIface.Inet, ps.SourceConfig.IPVrfRelations)
 				if err != nil {
 					ps.Logger.Warningf(ps.Ctx, "match ip to vrf for %s: %s", containerIface.Inet, err)
@@ -932,7 +870,7 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 					Tenant:             nbContainer.Tenant,
 					AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 					AssignedObjectID:   nbVMIface.ID,
-					Status:             &objects.IPAddressStatusActive, //TODO: this is hardcoded
+					Status:             &objects.IPAddressStatusActive,
 					VRF:                ipVRF,
 				})
 				if err != nil {
@@ -954,7 +892,6 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 				}
 			}
 		}
-		// Check if IPv6 address is present
 		if utils.IsPermittedIPAddress(
 			containerIface.Inet6,
 			ps.SourceConfig.PermittedSubnets,
@@ -962,7 +899,6 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 		) {
 			if containerIface.Inet6 != "" {
 				containerIface.Inet6 = utils.RemoveZoneIndexFromIPAddress(containerIface.Inet6)
-				// VRF
 				ipVRF, err := common.MatchIPToVRF(ps.Ctx, nbi, containerIface.Inet6, ps.SourceConfig.IPVrfRelations)
 				if err != nil {
 					ps.Logger.Warningf(ps.Ctx, "match ip to vrf for %s: %s", containerIface.Inet6, err)
@@ -979,7 +915,7 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 					Tenant:             nbContainer.Tenant,
 					AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 					AssignedObjectID:   nbVMIface.ID,
-					Status:             &objects.IPAddressStatusActive, //TODO: this is hardcoded
+					Status:             &objects.IPAddressStatusActive,
 					VRF:                ipVRF,
 				})
 				if err != nil {
@@ -990,15 +926,12 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 			}
 		}
 	}
-	// From all IPv4 addresses and IPv6 addresses determine primary ips
 	if len(vmIPv4Addresses) > 0 || len(vmIPv6Addresses) > 0 {
 		nbContainerCopy := *nbContainer
 		if len(vmIPv4Addresses) > 0 {
-			// TODO: add criteria for primary IPv4
 			nbContainerCopy.PrimaryIPv4 = vmIPv4Addresses[0]
 		}
 		if len(vmIPv6Addresses) > 0 {
-			// TODO add criteria for primary IPv6
 			nbContainerCopy.PrimaryIPv6 = vmIPv6Addresses[0]
 		}
 		_, err := nbi.AddVM(ps.Ctx, &nbContainerCopy)
@@ -1009,9 +942,6 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 	return nil
 }
 
-// proxmoxOSTypeToPlatformName maps a Proxmox VM OSType identifier to a
-// human-readable platform name. It returns an empty string for unknown types,
-// letting the caller keep its existing fallback.
 func proxmoxOSTypeToPlatformName(osType string) string {
 	switch osType {
 	case "l26":

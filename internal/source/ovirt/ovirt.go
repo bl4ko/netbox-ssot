@@ -12,8 +12,6 @@ import (
 	ovirtsdk4 "github.com/ovirt/go-ovirt"
 )
 
-// OVirtSource represents an oVirt source.
-//
 //nolint:revive
 type OVirtSource struct {
 	common.Config
@@ -22,18 +20,16 @@ type OVirtSource struct {
 	Clusters    map[string]*ovirtsdk4.Cluster
 	Hosts       map[string]*ovirtsdk4.Host
 	Vms         map[string]*ovirtsdk4.Vm
-	Networks    map[string]*NetworkData // key: datacenter ID
+	Networks    map[string]*NetworkData
 }
 
 type NetworkData struct {
 	OVirtNetworks       map[string]*ovirtsdk4.Network
-	VnicProfile2Network map[string]string // vnicProfileId -> networkId
-	Vid2Name            map[int]string    // vlanID -> network name
+	VnicProfile2Network map[string]string
+	Vid2Name            map[int]string
 }
 
-// Function that initializes state from ovirt api to local storage.
 func (o *OVirtSource) Init() error {
-	// Build the connection
 	o.Logger.Debug(o.Ctx, "Initializing oVirt source ", o.SourceConfig.Name)
 	connBuilder := ovirtsdk4.NewConnectionBuilder().
 		URL(fmt.Sprintf(
@@ -54,14 +50,12 @@ func (o *OVirtSource) Init() error {
 		connBuilder.CAFile(o.CAFile)
 	}
 
-	// Initialize the connection
 	conn, err := connBuilder.Build()
 	if err != nil {
 		return fmt.Errorf("failed to create oVirt connection: %v", err)
 	}
 	defer conn.Close()
 
-	// Initialize items to local storage
 	initFunctions := []func(*ovirtsdk4.Connection) error{
 		o.initDisks,
 		o.initDataCenters,
@@ -91,7 +85,6 @@ func (o *OVirtSource) Init() error {
 	return nil
 }
 
-// Function that syncs all data from oVirt to Netbox.
 func (o *OVirtSource) Sync(nbi *inventory.NetboxInventory) error {
 	syncFunctions := []func(*inventory.NetboxInventory) error{
 		o.syncNetworks,

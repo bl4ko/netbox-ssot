@@ -21,18 +21,16 @@ import (
 //nolint:revive
 type PaloAltoSource struct {
 	common.Config
-	// Paloalto data. Initialized in init functions.
-	SystemInfo          map[string]string         // Map storing system information
-	VirtualSystems      map[string]vsys.Entry     // VirtualSystem name -> VirtualSystem
-	SecurityZones       map[string]zone.Entry     // SecurityZone name -> SecurityZone
-	Iface2SecurityZone  map[string]string         // Iface name -> SecurityZone name
-	Iface2VirtualRouter map[string]string         // Iface name -> VirtualRouter name
-	Ifaces              map[string]eth.Entry      // Iface name -> Iface
-	Iface2SubIfaces     map[string][]layer3.Entry // Iface name -> SubIfaces
-	VirtualRouters      map[string]router.Entry   // VirtualRouter name -> VirutalRouter
-	ArpData             []ArpEntry                // Array of arp entreies
+	SystemInfo          map[string]string
+	VirtualSystems      map[string]vsys.Entry
+	SecurityZones       map[string]zone.Entry
+	Iface2SecurityZone  map[string]string
+	Iface2VirtualRouter map[string]string
+	Ifaces              map[string]eth.Entry
+	Iface2SubIfaces     map[string][]layer3.Entry
+	VirtualRouters      map[string]router.Entry
+	ArpData             []ArpEntry
 
-	// NBFirewall representing paloalto firewall created in syncDevice func.
 	NBFirewall *objects.Device
 }
 
