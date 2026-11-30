@@ -32,7 +32,7 @@ func (is *IOSXESource) Init() error {
 		options.WithAuthPassword(is.SourceConfig.Password),
 		options.WithPort(is.SourceConfig.Port),
 		options.WithAuthNoStrictKey(),
-		options.WithSSHConfigFile("~/.ssh/config"),
+		options.WithSSHConfigFileSystem(),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create driver: %s", err)
