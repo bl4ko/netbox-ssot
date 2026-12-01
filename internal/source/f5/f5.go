@@ -15,7 +15,6 @@ import (
 //nolint:revive
 type F5Source struct {
 	common.Config
-	// F5 BIG-IP data. Initialized in init functions.
 	VirtualServers []VirtualServerResponse
 }
 

@@ -1,4 +1,3 @@
-// Common structs and interfaces for all sources
 package source
 
 import (
@@ -25,14 +24,12 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// NewSource creates a Source from the given configuration.
 func NewSource(
 	ctx context.Context,
 	config *parser.SourceConfig,
 	logger *logger.Logger,
 	netboxInventory *inventory.NetboxInventory,
 ) (common.Source, error) {
-	// First we create default tags for the source
 	sourceNameTag, err := netboxInventory.AddTag(ctx, &objects.Tag{
 		Name:  config.Tag,
 		Slug:  utils.Slugify("source-" + config.Name),

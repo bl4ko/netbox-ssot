@@ -16,11 +16,9 @@ import (
 //nolint:revive
 type FortigateSource struct {
 	common.Config
-	// Fortinet data. Initialized in init functions.
-	SystemInfo FortiSystemInfo              // Map storing system information
-	Ifaces     map[string]InterfaceResponse // iface name -> FortigateInterface
+	SystemInfo FortiSystemInfo
+	Ifaces     map[string]InterfaceResponse
 
-	// NBFirewall representing fortinet firewall created in syncDevice func.
 	NBFirewall *objects.Device
 }
 
@@ -53,7 +51,6 @@ func (c FortiClient) MakeRequest(
 	if err != nil {
 		return nil, err
 	}
-	// Set the Authorization header.
 	req.Header.Set("Authorization", "Bearer "+c.APIToken)
 	return c.HTTPClient.Do(req)
 }

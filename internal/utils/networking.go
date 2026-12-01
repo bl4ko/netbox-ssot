@@ -11,28 +11,22 @@ import (
 )
 
 func ReverseLookup(ipAddress string) string {
-	// Create a context with the specified timeout
 	TIMEOUT := 2 * time.Second //nolint:mnd
 	ctx, cancel := context.WithTimeout(context.Background(), TIMEOUT)
 	defer cancel()
 
-	// Check if ipAddress contains a mask, and remove it
 	ipAddress = strings.Split(ipAddress, "/")[0]
 
-	// Use a custom resolver with the context
 	resolver := &net.Resolver{}
 	names, err := resolver.LookupAddr(ctx, ipAddress)
 	if err != nil || len(names) == 0 {
 		return ""
 	}
 
-	// Return the first domain name, stripping the trailing dot if present
 	domain := strings.TrimSuffix(names[0], ".")
 	return domain
 }
 
-// Function that receives hostname and performs a forward lookup
-// to get the IP address. If the forward lookup fails, it returns an empty string.
 func Lookup(hostname string) string {
 	TIMEOUT := 2 * time.Second //nolint:mnd
 	ctx, cancel := context.WithTimeout(context.Background(), TIMEOUT)
@@ -45,10 +39,6 @@ func Lookup(hostname string) string {
 	return addrs[0].IP.String()
 }
 
-// SerializeMask serializes mask into a bit representation.
-// If a mask is already in bit rerpesentation, it returns the mask:
-// mask "24" -> "24",
-// mask "255.255.255.0" -> "24".
 func SerializeMask(mask string) string {
 	if strings.Contains(mask, ".") {
 		maskBits, _ := MaskToBits(mask)
@@ -57,8 +47,6 @@ func SerializeMask(mask string) string {
 	return mask
 }
 
-// Function that converts string representation of ipv4 mask (e.g. 255.255.255.128) to
-// bit representation (e.g. 25).
 func MaskToBits(mask string) (int, error) {
 	ipMask := net.IPMask(net.ParseIP(mask).To4())
 	if ipMask == nil {
@@ -68,8 +56,6 @@ func MaskToBits(mask string) (int, error) {
 	return ones, nil
 }
 
-// GetIPVersion returns the version of the IP address.
-// It returns 4 for IPv4, 6 for IPv6, and 0 if the IP address is invalid.
 func GetIPVersion(ipAddress string) int {
 	ip := net.ParseIP(ipAddress)
 	if ip == nil {
@@ -81,9 +67,6 @@ func GetIPVersion(ipAddress string) int {
 	return constants.IPv6
 }
 
-// RemoveZoneIndexFromIPAddress removes zone index from the IPv6 address:
-// e.g. 2001:db8::1%eth0 -> 2001:db8::1.
-// e.g. 2001:db8::1%2/64 -> 2001:db8::1/64.
 func RemoveZoneIndexFromIPAddress(ipAddress string) string {
 	if strings.Contains(ipAddress, "%") {
 		base := strings.Split(ipAddress, "%")[0]
@@ -97,9 +80,6 @@ func RemoveZoneIndexFromIPAddress(ipAddress string) string {
 	return ipAddress
 }
 
-// SubnetContainsIPAddress checks if given IP address is part of the
-// given subnet (e.g. ipAddress "172.31.4.129" and
-// subnet "172.31.4.145/25").
 func SubnetContainsIPAddress(ipAddress string, subnet string) bool {
 	ipAddress = RemoveZoneIndexFromIPAddress(ipAddress)
 	address := strings.Split(ipAddress, "/")[0]
@@ -114,14 +94,11 @@ func SubnetContainsIPAddress(ipAddress string, subnet string) bool {
 	return ipnet.Contains(ip)
 }
 
-// VerifySubnet checks if a given subnet is valid.
 func VerifySubnet(subnet string) bool {
 	_, _, err := net.ParseCIDR(subnet)
 	return err == nil
 }
 
-// subnetsContainIPAddress checks if array of subnets contain,
-// the ip address.
 func subnetsContainIPAddress(ipAddress string, subnets []string) bool {
 	for _, subnet := range subnets {
 		if SubnetContainsIPAddress(ipAddress, subnet) {
@@ -145,9 +122,6 @@ func IsPermittedIPAddress(
 	return subnetsContainIPAddress(ipAddress, permittedSubnets)
 }
 
-// GetmaskAndPrefixFromIPAddress extracts mask and prefix
-// from a given ipAddress of format ip/mask.
-// 192.168.1.1/24 --> (192.168.1.0/24, 24).
 func GetPrefixAndMaskFromIPAddress(ipAddress string) (string, int, error) {
 	_, ipNet, err := net.ParseCIDR(ipAddress)
 	if err != nil {

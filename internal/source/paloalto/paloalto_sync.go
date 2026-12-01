@@ -13,7 +13,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// Sync device creates default device in netbox representing Paloalto firewall.
 func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 	deviceName := pas.SystemInfo["devicename"]
 	if deviceName == "" {
@@ -180,7 +179,6 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 			subIfaceVlans := []*objects.Vlan{}
 			var subifaceMode *objects.InterfaceMode
 			if subIface.Tag != 0 {
-				// Extract Vlan
 				vlanName := fmt.Sprintf("Vlan%d", subIface.Tag)
 				vlanSite, err := common.MatchVlanToSite(
 					pas.Ctx,
@@ -261,8 +259,6 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 	return nil
 }
 
-// syncIPs adds all of the given ips to the given nbIface. It also
-// Extracts prefixes from ips and connect them with prefix vlan.
 func (pas *PaloAltoSource) syncIPs(
 	nbi *inventory.NetboxInventory,
 	nbIface *objects.Interface,
@@ -275,7 +271,6 @@ func (pas *PaloAltoSource) syncIPs(
 			pas.SourceConfig.PermittedSubnets,
 			pas.SourceConfig.IgnoredSubnets,
 		) {
-			// VRF
 			ipVRF, err := common.MatchIPToVRF(pas.Ctx, nbi, ipAddress, pas.SourceConfig.IPVrfRelations)
 			if err != nil {
 				pas.Logger.Warningf(pas.Ctx, "match ip to vrf for %s: %s", ipAddress, err)
@@ -326,8 +321,6 @@ func (pas *PaloAltoSource) syncIPs(
 	}
 }
 
-// syncSecurityZones syncs all security zones from palo alto as virtual device context in netbox.
-// They are all added as part of main paloalto firewall device.
 func (pas *PaloAltoSource) syncSecurityZones(nbi *inventory.NetboxInventory) error {
 	for _, securityZone := range pas.SecurityZones {
 		virtualDeviceContextStruct := &objects.VirtualDeviceContext{
@@ -346,7 +339,6 @@ func (pas *PaloAltoSource) syncSecurityZones(nbi *inventory.NetboxInventory) err
 	return nil
 }
 
-// getVirtualDeviceContext retrieves the virtual device context associated with the given interface name.
 func (pas *PaloAltoSource) getVirtualDeviceContext(
 	nbi *inventory.NetboxInventory,
 	ifaceName string,
@@ -365,7 +357,6 @@ func (pas *PaloAltoSource) syncArpTable(nbi *inventory.NetboxInventory) error {
 		return nil
 	}
 
-	// We tag it with special tag for arp data.
 	arpTag, err := nbi.AddTag(pas.Ctx, &objects.Tag{
 		Name:        constants.DefaultArpTagName,
 		Slug:        utils.Slugify(constants.DefaultArpTagName),
@@ -376,19 +367,19 @@ func (pas *PaloAltoSource) syncArpTable(nbi *inventory.NetboxInventory) error {
 		return fmt.Errorf("add tag: %s", err)
 	}
 
-	const maxGoroutines = 100 // Max number of goroutines running at the same time
+	const maxGoroutines = 100
 	guard := make(chan struct{}, maxGoroutines)
 	errChan := make(chan error, len(pas.ArpData))
 	var wg sync.WaitGroup
 
 	for _, entry := range pas.ArpData {
 		if entry.MAC != "(incomplete)" {
-			guard <- struct{}{} // Block if maxGoroutines are running
+			guard <- struct{}{}
 			wg.Add(1)
 
 			go func(entry ArpEntry) {
 				defer wg.Done()
-				defer func() { <-guard }() // Release one spot in the semaphore
+				defer func() { <-guard }()
 
 				err := pas.syncArpEntry(nbi, entry, arpTag)
 				if err != nil {
@@ -428,7 +419,6 @@ func (pas *PaloAltoSource) syncArpEntry(
 		defaultMask := 32
 		addressWithMask := fmt.Sprintf("%s/%d", entry.IP, defaultMask)
 
-		// VRF
 		ipVRF, err := common.MatchIPToVRF(pas.Ctx, nbi, addressWithMask, pas.SourceConfig.IPVrfRelations)
 		if err != nil {
 			pas.Logger.Warningf(pas.Ctx, "match ip to vrf for %s: %s", addressWithMask, err)
@@ -458,9 +448,6 @@ func (pas *PaloAltoSource) syncArpEntry(
 	return nil
 }
 
-// paloAltoLinkDuplexToNetbox maps a Palo Alto interface LinkDuplex value to the
-// corresponding netbox InterfaceDuplex. It returns nil for empty or unknown
-// values so the caller can decide whether to log an unsupported value.
 func paloAltoLinkDuplexToNetbox(linkDuplex string) *objects.InterfaceDuplex {
 	switch linkDuplex {
 	case "full":

@@ -41,7 +41,6 @@ type VRRPIP struct {
 	VRIP string `json:"vrip"`
 }
 
-// Init system info collects system info from paloalto.
 func (fs *FortigateSource) initSystemInfo(ctx context.Context, c *FortiClient) error {
 	res, err := c.MakeRequest(ctx, http.MethodGet, "cmdb/system/global/", nil)
 	if err != nil {
@@ -73,9 +72,7 @@ func (fs *FortigateSource) initSystemInfo(ctx context.Context, c *FortiClient) e
 	return nil
 }
 
-// Fetches all information about interfaces from fortigate api.
 func (fs *FortigateSource) initInterfaces(ctx context.Context, c *FortiClient) error {
-	// Interfaces
 	res, err := c.MakeRequest(ctx, http.MethodGet, "cmdb/system/interface/", nil)
 	if err != nil {
 		return fmt.Errorf("request error: %s", err)

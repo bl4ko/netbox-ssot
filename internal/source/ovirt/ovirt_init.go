@@ -6,8 +6,6 @@ import (
 	ovirtsdk4 "github.com/ovirt/go-ovirt"
 )
 
-// Fetches networks from ovirt api and stores them to local object, grouped by datacenter ID.
-// initDataCenters must be called before this function.
 func (o *OVirtSource) initNetworks(conn *ovirtsdk4.Connection) error {
 	networksResponse, err := conn.SystemService().
 		NetworksService().
@@ -66,7 +64,6 @@ func (o *OVirtSource) initNetworks(conn *ovirtsdk4.Connection) error {
 }
 
 func (o *OVirtSource) initDisks(conn *ovirtsdk4.Connection) error {
-	// Get the disks
 	disksResponse, err := conn.SystemService().DisksService().List().Send()
 	if err != nil {
 		return fmt.Errorf("failed to get oVirt disks: %v", err)
@@ -100,7 +97,6 @@ func (o *OVirtSource) initDataCenters(conn *ovirtsdk4.Connection) error {
 	return nil
 }
 
-// Function that queries ovirt api for clusters and stores them locally.
 func (o *OVirtSource) initClusters(conn *ovirtsdk4.Connection) error {
 	clustersResponse, err := conn.SystemService().ClustersService().List().Send()
 	if err != nil {
@@ -118,7 +114,6 @@ func (o *OVirtSource) initClusters(conn *ovirtsdk4.Connection) error {
 	return nil
 }
 
-// Function that queries ovirt api for hosts and stores them locally.
 func (o *OVirtSource) initHosts(conn *ovirtsdk4.Connection) error {
 	hostsResponse, err := conn.SystemService().HostsService().List().Follow("nics").Send()
 	if err != nil {
@@ -136,7 +131,6 @@ func (o *OVirtSource) initHosts(conn *ovirtsdk4.Connection) error {
 	return nil
 }
 
-// Function that queries the ovirt api for vms and stores them locally.
 func (o *OVirtSource) initVms(conn *ovirtsdk4.Connection) error {
 	vmsResponse, err := conn.SystemService().
 		VmsService().

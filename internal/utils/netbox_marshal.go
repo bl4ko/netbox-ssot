@@ -6,20 +6,12 @@ import (
 	"strings"
 )
 
-// NetboxJSONMarshal takes an object pointer, and returns a json body,
-// that can be used to create that object in netbox API.
-// This is essential because default marshal of the object
-// isn't compatible with netbox API when attributes have nested
-// objects.
 func NetboxJSONMarshal(obj interface{}) ([]byte, error) {
 	objMap := StructToNetboxJSONMap(obj)
 	json, err := json.Marshal(objMap)
 	return json, err
 }
 
-// StructToNetboxJSONMap converts an object to a map[string]interface{}
-// which can be used to create a json body for netbox API, especially
-// for POST requests.
 func StructToNetboxJSONMap(obj interface{}) map[string]interface{} {
 	v := reflect.ValueOf(obj)
 	if v.Kind() == reflect.Pointer {
@@ -37,7 +29,6 @@ func StructToNetboxJSONMap(obj interface{}) map[string]interface{} {
 			continue
 		}
 
-		// Special case when object inherits from NetboxObject
 		if fieldType.Name == "NetboxObject" {
 			diffMap := StructToNetboxJSONMap(fieldValue.Interface())
 			for k, v := range diffMap {
@@ -46,16 +37,13 @@ func StructToNetboxJSONMap(obj interface{}) map[string]interface{} {
 			continue
 		}
 
-		// If field is a pointer, we need to get the element it points to
 		if fieldValue.Kind() == reflect.Pointer {
-			// Filter out nil pointers
 			if fieldValue.IsNil() {
 				continue
 			}
 			fieldValue = fieldValue.Elem()
 		}
 
-		// If a field is empty we skip it
 		if !fieldValue.IsValid() || fieldValue.IsZero() {
 			continue
 		}
@@ -69,7 +57,6 @@ func StructToNetboxJSONMap(obj interface{}) map[string]interface{} {
 			for j := 0; j < fieldValue.Len(); j++ {
 				attribute := fieldValue.Index(j)
 				if attribute.Kind() == reflect.Pointer {
-					// Filter out nil pointers
 					if attribute.IsNil() {
 						continue
 					}
@@ -86,7 +73,6 @@ func StructToNetboxJSONMap(obj interface{}) map[string]interface{} {
 					sliceItems = append(sliceItems, attribute.Interface())
 				}
 			}
-			// Slices with only nil values are skipped
 			if len(sliceItems) == 0 {
 				continue
 			}

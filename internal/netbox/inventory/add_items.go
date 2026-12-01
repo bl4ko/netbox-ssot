@@ -12,7 +12,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// AddTag adds the newTag from source sourceName to the local inventory.
 func (nbi *NetboxInventory) AddTag(ctx context.Context, newTag *objects.Tag) (*objects.Tag, error) {
 	nbi.tagsLock.Lock()
 	defer nbi.tagsLock.Unlock()
@@ -47,7 +46,6 @@ func (nbi *NetboxInventory) AddTag(ctx context.Context, newTag *objects.Tag) (*o
 	return nbi.tagsIndexByName[newTag.Name], nil
 }
 
-// AddTenants adds a new tenant to the local netbox inventory.
 func (nbi *NetboxInventory) AddTenant(
 	ctx context.Context,
 	newTenant *objects.Tenant,
@@ -94,7 +92,6 @@ func (nbi *NetboxInventory) AddTenant(
 	return nbi.tenantsIndexByName[newTenant.Name], nil
 }
 
-// AddSite adds a site to the local netbox inventory.
 func (nbi *NetboxInventory) AddSite(
 	ctx context.Context,
 	newSite *objects.Site,
@@ -137,7 +134,6 @@ func (nbi *NetboxInventory) AddSite(
 	return nbi.sitesIndexByName[newSite.Name], nil
 }
 
-// AddLocation adds a location to the local netbox inventory.
 func (nbi *NetboxInventory) AddLocation(
 	ctx context.Context,
 	newLocation *objects.Location,
@@ -172,7 +168,6 @@ func (nbi *NetboxInventory) AddLocation(
 	return nbi.locationsIndexByName[newLocation.Name], nil
 }
 
-// AddSiteGroup adds a SiteGroup to the local netbox inventory.
 func (nbi *NetboxInventory) AddSiteGroup(
 	ctx context.Context,
 	newSiteGroup *objects.SiteGroup,
@@ -221,7 +216,6 @@ func (nbi *NetboxInventory) AddSiteGroup(
 	return nbi.siteGroupsIndexByName[newSiteGroup.Name], nil
 }
 
-// AddContactRole adds the newContactRole to the local netbox inventory.
 func (nbi *NetboxInventory) AddContactRole(
 	ctx context.Context,
 	newContactRole *objects.ContactRole,
@@ -271,7 +265,6 @@ func (nbi *NetboxInventory) AddContactRole(
 	return nbi.contactRolesIndexByName[newContactRole.Name], nil
 }
 
-// AddContactGroup adds contact group to the local netbox inventory.
 func (nbi *NetboxInventory) AddContactGroup(
 	ctx context.Context,
 	newContactGroup *objects.ContactGroup,
@@ -320,7 +313,6 @@ func (nbi *NetboxInventory) AddContactGroup(
 	return nbi.contactGroupsIndexByName[newContactGroup.Name], nil
 }
 
-// AddContact adds a contact to the local netbox inventory.
 func (nbi *NetboxInventory) AddContact(
 	ctx context.Context,
 	newContact *objects.Contact,
@@ -366,7 +358,6 @@ func (nbi *NetboxInventory) AddContact(
 	return nbi.contactsIndexByName[newContact.Name], nil
 }
 
-// AddContact assignment adds a contact assignment to the local netbox inventory.
 func (nbi *NetboxInventory) AddContactAssignment(
 	ctx context.Context,
 	newCA *objects.ContactAssignment,
@@ -428,11 +419,6 @@ func (nbi *NetboxInventory) AddContactAssignment(
 	return nbi.contactAssignmentsIndex[newCA.ModelType][newCA.ObjectID][newCA.Contact.ID][newCA.Role.ID], nil
 }
 
-// AddCustomField adds a custom field to the Netbox inventory.
-// It takes a context and a newCf object as input and
-// returns the created or patched custom field along with any error encountered.
-// If the custom field already exists in Netbox but is out of date, it will be patched with the new values.
-// If the custom field does not exist, it will be created.
 func (nbi *NetboxInventory) AddCustomField(
 	ctx context.Context,
 	newCf *objects.CustomField,
@@ -475,11 +461,6 @@ func (nbi *NetboxInventory) AddCustomField(
 	return nbi.customFieldsIndexByName[newCf.Name], nil
 }
 
-// AddClusterGroup adds a new cluster group to the Netbox inventory.
-// It takes a context and a newCg object as input and returns the newly created cluster group and an error (if any).
-// If the cluster group already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the cluster group does not exist, it creates a new one.
-// The function also updates the cluster group index by name and removes the ID from the orphan manager.
 func (nbi *NetboxInventory) AddClusterGroup(
 	ctx context.Context,
 	newCg *objects.ClusterGroup,
@@ -523,16 +504,9 @@ func (nbi *NetboxInventory) AddClusterGroup(
 		}
 		nbi.clusterGroupsIndexByName[newCg.Name] = newCg
 	}
-	// Delete id from orphan manager
 	return nbi.clusterGroupsIndexByName[newCg.Name], nil
 }
 
-// AddClusterType adds a new cluster type to the Netbox inventory.
-// It takes a context and a newClusterType object as input and
-// returns the created or updated cluster type object and an error, if any.
-// If the cluster type already exists in Netbox, it checks if it is up to date.
-// If not, it patches the existing cluster type.
-// If the cluster type does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddClusterType(
 	ctx context.Context,
 	newClusterType *objects.ClusterType,
@@ -592,12 +566,6 @@ func (nbi *NetboxInventory) AddClusterType(
 	return newClusterType, nil
 }
 
-// AddCluster adds a new cluster to the Netbox inventory.
-// It takes a context and a pointer to a Cluster object as input.
-// It returns the newly created cluster object and an error, if any.
-// If the cluster already exists in Netbox, it checks if the existing cluster is up to date.
-// If it is not up to date, it patches the existing cluster with the changes from the new cluster.
-// If the cluster does not exist in Netbox, it creates a new cluster.
 func (nbi *NetboxInventory) AddCluster(
 	ctx context.Context,
 	newCluster *objects.Cluster,
@@ -608,7 +576,6 @@ func (nbi *NetboxInventory) AddCluster(
 	nbi.clustersLock.Lock()
 	defer nbi.clustersLock.Unlock()
 	if _, ok := nbi.clustersIndexByName[newCluster.Name]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldCluster := nbi.clustersIndexByName[newCluster.Name]
 		nbi.OrphanManager.RemoveItem(oldCluster)
 		diffMap, err := utils.JSONDiffMapExceptID(newCluster, oldCluster, false, nbi.SourcePriority)
@@ -645,11 +612,6 @@ func (nbi *NetboxInventory) AddCluster(
 	return nbi.clustersIndexByName[newCluster.Name], nil
 }
 
-// AddDeviceRole adds a new device role to the Netbox inventory.
-// It takes a context and a newDeviceRole object as input and
-// returns the created device role object and an error, if any.
-// If the device role already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the device role does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddDeviceRole(
 	ctx context.Context,
 	newDeviceRole *objects.DeviceRole,
@@ -659,7 +621,6 @@ func (nbi *NetboxInventory) AddDeviceRole(
 	nbi.deviceRolesLock.Lock()
 	defer nbi.deviceRolesLock.Unlock()
 	if _, ok := nbi.deviceRolesIndexByName[newDeviceRole.Name]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldDeviceRole := nbi.deviceRolesIndexByName[newDeviceRole.Name]
 		nbi.OrphanManager.RemoveItem(oldDeviceRole)
 		if oldDeviceRole.Slug != "" {
@@ -704,12 +665,6 @@ func (nbi *NetboxInventory) AddDeviceRole(
 	return nbi.deviceRolesIndexByName[newDeviceRole.Name], nil
 }
 
-// AddManufacturer adds a new manufacturer to the Netbox inventory.
-// It takes a context, `ctx`, and a pointer to a `newManufacturer` object as input.
-// The function returns a pointer to the newly created manufacturer and an error, if any.
-// If the manufacturer already exists in Netbox, the function checks if it is up to date.
-// If it is not up to date, the function patches the existing manufacturer with the updated information.
-// If the manufacturer does not exist in Netbox, the function creates a new one.
 func (nbi *NetboxInventory) AddManufacturer(
 	ctx context.Context,
 	newManufacturer *objects.Manufacturer,
@@ -719,7 +674,6 @@ func (nbi *NetboxInventory) AddManufacturer(
 	nbi.manufacturersLock.Lock()
 	defer nbi.manufacturersLock.Unlock()
 	if _, ok := nbi.manufacturersIndexByName[newManufacturer.Name]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldManufacturer := nbi.manufacturersIndexByName[newManufacturer.Name]
 		nbi.OrphanManager.RemoveItem(oldManufacturer)
 		diffMap, err := utils.JSONDiffMapExceptID(
@@ -761,11 +715,6 @@ func (nbi *NetboxInventory) AddManufacturer(
 	return nbi.manufacturersIndexByName[newManufacturer.Name], nil
 }
 
-// AddDeviceType adds a new device type to the Netbox inventory.
-// It takes a context and a newDeviceType object as input and
-// returns the created or updated device type object and an error, if any.
-// If the device type already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the device type does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddDeviceType(
 	ctx context.Context,
 	newDeviceType *objects.DeviceType,
@@ -816,11 +765,6 @@ func (nbi *NetboxInventory) AddDeviceType(
 	return nbi.deviceTypesIndexByModel[newDeviceType.Model], nil
 }
 
-// AddPlatform adds a new platform to the Netbox inventory.
-// It takes a context and a newPlatform object as input and
-// returns the created or updated platform object and an error, if any.
-// If the platform already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the platform does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddPlatform(
 	ctx context.Context,
 	newPlatform *objects.Platform,
@@ -830,7 +774,6 @@ func (nbi *NetboxInventory) AddPlatform(
 	nbi.platformsLock.Lock()
 	defer nbi.platformsLock.Unlock()
 	if _, ok := nbi.platformsIndexByName[newPlatform.Name]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldPlatform := nbi.platformsIndexByName[newPlatform.Name]
 		nbi.OrphanManager.RemoveItem(oldPlatform)
 		diffMap, err := utils.JSONDiffMapExceptID(
@@ -872,11 +815,6 @@ func (nbi *NetboxInventory) AddPlatform(
 	return nbi.platformsIndexByName[newPlatform.Name], nil
 }
 
-// AddRackRole adds a new rack role to the Netbox inventory.
-// It takes a context and a newRackRole object as input and
-// returns the created or updated rack role object and an error, if any.
-// If the rack role already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the rack role does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddDevice(
 	ctx context.Context,
 	newDevice *objects.Device,
@@ -894,11 +832,9 @@ func (nbi *NetboxInventory) AddDevice(
 		oldDevice := nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID]
 		nbi.OrphanManager.RemoveItem(oldDevice)
 
-		// Allow manual override device type
 		if newDevice.DeviceType != nil && oldDevice.DeviceType != nil &&
 			newDevice.DeviceType.ID != oldDevice.DeviceType.ID &&
 			oldDevice.HasTag(nbi.IgnoreDeviceTypeTag) {
-			// Preserve manually set device type from NetBox and keep ignore tag
 			newDevice.DeviceType = oldDevice.DeviceType
 			newDevice.AddTag(nbi.IgnoreDeviceTypeTag)
 		}
@@ -942,11 +878,6 @@ func (nbi *NetboxInventory) AddDevice(
 	return nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID], nil
 }
 
-// AddVirtualDeviceContext adds new virtual device context to the local inventory.
-// It takes a context and a newVDC object as input and
-// returns the created or updated virtual device context object and an error, if any.
-// If the virtual device context already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the virtual device context does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddVirtualDeviceContext(
 	ctx context.Context,
 	newVDC *objects.VirtualDeviceContext,
@@ -1002,11 +933,6 @@ func (nbi *NetboxInventory) AddVirtualDeviceContext(
 	return nbi.virtualDeviceContextsIndex[newVDC.Name][newVDC.Device.ID], nil
 }
 
-// AddVlanGroup adds a new vlan group to the Netbox inventory.
-// It takes a context and a newVlanGroup object as input and
-// returns the created or updated vlan group object and an error, if any.
-// If the vlan group already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the vlan group does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddVlanGroup(
 	ctx context.Context,
 	newVlanGroup *objects.VlanGroup,
@@ -1016,7 +942,6 @@ func (nbi *NetboxInventory) AddVlanGroup(
 	nbi.vlanGroupsLock.Lock()
 	defer nbi.vlanGroupsLock.Unlock()
 	if _, ok := nbi.vlanGroupsIndexByName[newVlanGroup.Name]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldVlanGroup := nbi.vlanGroupsIndexByName[newVlanGroup.Name]
 		nbi.OrphanManager.RemoveItem(oldVlanGroup)
 		diffMap, err := utils.JSONDiffMapExceptID(
@@ -1058,10 +983,6 @@ func (nbi *NetboxInventory) AddVlanGroup(
 	return nbi.vlanGroupsIndexByName[newVlanGroup.Name], nil
 }
 
-// AddVlan adds a new vlan to the Netbox inventory.
-// It takes a context and a newVlan object as input and returns the created or updated vlan object and an error, if any.
-// If the vlan already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the vlan does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddVlan(
 	ctx context.Context,
 	newVlan *objects.Vlan,
@@ -1072,7 +993,6 @@ func (nbi *NetboxInventory) AddVlan(
 	nbi.vlansLock.Lock()
 	defer nbi.vlansLock.Unlock()
 	if _, ok := nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldVlan := nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid]
 		nbi.OrphanManager.RemoveItem(oldVlan)
 		diffMap, err := utils.JSONDiffMapExceptID(newVlan, oldVlan, false, nbi.SourcePriority)
@@ -1107,11 +1027,6 @@ func (nbi *NetboxInventory) AddVlan(
 	return nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid], nil
 }
 
-// AddInterface adds a new interface to the Netbox inventory.
-// It takes a context and a newInterface object as input and
-// returns the created or updated interface object and an error, if any.
-// If the interface already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the interface does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddInterface(
 	ctx context.Context,
 	newInterface *objects.Interface,
@@ -1181,11 +1096,6 @@ func (nbi *NetboxInventory) AddInterface(
 	return nbi.interfacesIndexByDeviceIDAndName[newInterface.Device.ID][newInterface.Name], nil
 }
 
-// AddVM adds a new virtual machine to the Netbox inventory.
-// It takes a context and a newVM object as input and
-// returns the created or updated virtual machine object and an error, if any.
-// If the virtual machine already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the virtual machine does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddVM(ctx context.Context, newVM *objects.VM) (*objects.VM, error) {
 	newVM.AddTag(nbi.SsotTag)
 	addSourceNameCustomField(ctx, &newVM.NetboxObject)
@@ -1237,11 +1147,6 @@ func (nbi *NetboxInventory) AddVM(ctx context.Context, newVM *objects.VM) (*obje
 	return nbi.vmsIndexByNameAndClusterID[newVM.Name][newVMClusterID], nil
 }
 
-// AddVMInterface adds a new virtual machine interface to the Netbox inventory.
-// It takes a context and a newVMInterface object as input and
-// returns the created or updated virtual machine interface object and an error, if any.
-// If the virtual machine interface already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the virtual machine interface does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddVMInterface(
 	ctx context.Context,
 	newVMInterface *objects.VMInterface,
@@ -1301,11 +1206,6 @@ func (nbi *NetboxInventory) AddVMInterface(
 	return nbi.vmInterfacesIndexByVMIdAndName[newVMInterface.VM.ID][newVMInterface.Name], nil
 }
 
-// AddIPAddress adds a new IP address to the Netbox inventory.
-// It takes a context and a newIPAddress object as input and
-// returns the created or updated IP address object and an error, if any.
-// If the IP address already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the IP address does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddIPAddress(
 	ctx context.Context,
 	newIPAddress *objects.IPAddress,
@@ -1325,8 +1225,6 @@ func (nbi *NetboxInventory) AddIPAddress(
 	nbi.ipAddressesLock.Lock()
 	defer nbi.ipAddressesLock.Unlock()
 
-	// When VRF is not specified by the source (nil), try to find the IP in any VRF.
-	// This preserves manually assigned VRFs in NetBox and avoids creating duplicates.
 	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; !ok && newIPAddress.VRF == nil {
 		if foundKey, foundIP := findIPAddressAcrossVRFs(
 			nbi.ipAddressesIndex[objType][objName][ifaceName], newIPAddress.Address,
@@ -1418,11 +1316,6 @@ func (nbi *NetboxInventory) AddIPAddress(
 	return nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey], nil
 }
 
-// AddMACAddress adds a new MAC address to the Netbox inventory.
-// It takes a context and a newMACAddress object as input and
-// returns the created or updated MAC address object and an error, if any.
-// If the MAC address already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the MAC address does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddMACAddress(
 	ctx context.Context,
 	newMACAddress *objects.MACAddress,
@@ -1430,16 +1323,13 @@ func (nbi *NetboxInventory) AddMACAddress(
 	newMACAddress.AddTag(nbi.SsotTag)
 	newMACAddress.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 
-	// Get index values with helper function.
 	objType, objName, ifaceName, err := nbi.getIndexValuesForMACAddress(newMACAddress)
 	if err != nil {
 		return nil, fmt.Errorf("get index values for mac address %+v: %s", newMACAddress, err)
 	}
 
-	// ensure index is not nil
 	nbi.verifyMACAddressIndexExists(objType, objName, ifaceName)
 
-	// ensure MAC address is uppercase
 	newMACAddress.MAC = strings.ToUpper(newMACAddress.MAC)
 
 	nbi.macAddressesLock.Lock()
@@ -1493,11 +1383,6 @@ func (nbi *NetboxInventory) AddMACAddress(
 	return nbi.macAddressesIndex[objType][objName][ifaceName][newMACAddress.MAC], nil
 }
 
-// AddPrefix adds a new prefix to the Netbox inventory.
-// It takes a context and a newPrefix object as input and
-// returns the created or updated prefix object and an error, if any.
-// If the prefix already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the prefix does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddPrefix(
 	ctx context.Context,
 	newPrefix *objects.Prefix,
@@ -1510,7 +1395,6 @@ func (nbi *NetboxInventory) AddPrefix(
 	//nolint:forcetypeassert
 	newPrefix.CustomFields[constants.CustomFieldSourceName] = ctx.Value(constants.CtxSourceKey).(string)
 
-	// Determine VRF ID for index key (0 = global table)
 	vrfID := 0
 	if newPrefix.VRF != nil {
 		vrfID = newPrefix.VRF.ID
@@ -1523,8 +1407,6 @@ func (nbi *NetboxInventory) AddPrefix(
 		nbi.prefixesIndexByPrefix[newPrefix.Prefix] = make(map[int]*objects.Prefix)
 	}
 
-	// When VRF is not specified by the source (nil), try to find the prefix in any VRF.
-	// This preserves manually assigned VRFs in NetBox and avoids creating duplicates.
 	if _, ok := nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID]; !ok && newPrefix.VRF == nil {
 		if foundVrfID, foundPrefix := findPrefixAcrossVRFs(
 			nbi.prefixesIndexByPrefix[newPrefix.Prefix],
@@ -1572,11 +1454,6 @@ func (nbi *NetboxInventory) AddPrefix(
 	return nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID], nil
 }
 
-// AddWirelessLAN adds a new wireless LAN to the Netbox inventory.
-// It takes a context and a newWirelessLan object as input and
-// returns the created or updated wireless LAN object and an error, if any.
-// If the wireless LAN already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the wireless LAN does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddWirelessLAN(
 	ctx context.Context,
 	newWirelessLan *objects.WirelessLAN,
@@ -1586,7 +1463,6 @@ func (nbi *NetboxInventory) AddWirelessLAN(
 	nbi.wirelessLANsLock.Lock()
 	defer nbi.wirelessLANsLock.Unlock()
 	if _, ok := nbi.wirelessLANsIndexBySSID[newWirelessLan.SSID]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldWirelessLan := nbi.wirelessLANsIndexBySSID[newWirelessLan.SSID]
 		nbi.OrphanManager.RemoveItem(oldWirelessLan)
 		diffMap, err := utils.JSONDiffMapExceptID(
@@ -1628,11 +1504,6 @@ func (nbi *NetboxInventory) AddWirelessLAN(
 	return nbi.wirelessLANsIndexBySSID[newWirelessLan.SSID], nil
 }
 
-// AddWirelessLANGroup adds a new wireless LAN group to the Netbox inventory.
-// It takes a context and a newWirelessLANGroup object as input and
-// returns the created or updated wireless LAN group object and an error, if any.
-// If the wireless LAN group already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the wireless LAN group does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddWirelessLANGroup(
 	ctx context.Context,
 	newWirelessLANGroup *objects.WirelessLANGroup,
@@ -1642,7 +1513,6 @@ func (nbi *NetboxInventory) AddWirelessLANGroup(
 	nbi.wirelessLANGroupsLock.Lock()
 	defer nbi.wirelessLANGroupsLock.Unlock()
 	if _, ok := nbi.wirelessLANGroupsIndexByName[newWirelessLANGroup.Name]; ok {
-		// Remove id from orphan manager, because it still exists in the sources
 		oldWirelessLANGroup := nbi.wirelessLANGroupsIndexByName[newWirelessLANGroup.Name]
 		nbi.OrphanManager.RemoveItem(oldWirelessLANGroup)
 		diffMap, err := utils.JSONDiffMapExceptID(
@@ -1684,11 +1554,6 @@ func (nbi *NetboxInventory) AddWirelessLANGroup(
 	return nbi.wirelessLANGroupsIndexByName[newWirelessLANGroup.Name], nil
 }
 
-// AddVirtualDisk adds a new virtual disk to the Netbox inventory.
-// It takes a context and a newVirtualDisk object as input and
-// returns the created or updated virtual disk object and an error, if any.
-// If the virtual disk already exists in Netbox, it checks if it is up to date and patches it if necessary.
-// If the virtual disk does not exist, it creates a new one.
 func (nbi *NetboxInventory) AddVirtualDisk(
 	ctx context.Context,
 	newVirtualDisk *objects.VirtualDisk,
@@ -1752,7 +1617,6 @@ func (nbi *NetboxInventory) AddVirtualDisk(
 	return nbi.virtualDisksIndexByVMIDAndName[newVirtualDisk.VM.ID][newVirtualDisk.Name], nil
 }
 
-// Helper function that adds source name to custom field of the netbox object.
 func addSourceNameCustomField(ctx context.Context, netboxObject *objects.NetboxObject) {
 	if netboxObject.CustomFields == nil {
 		netboxObject.CustomFields = make(map[string]interface{})
@@ -1760,8 +1624,6 @@ func addSourceNameCustomField(ctx context.Context, netboxObject *objects.NetboxO
 	netboxObject.CustomFields[constants.CustomFieldSourceName] = ctx.Value(constants.CtxSourceKey).(string) //nolint
 }
 
-// applyDeviceFieldLengthLimitations applies field length limitations
-// to the device object.
 func (nbi *NetboxInventory) applyDeviceFieldLengthLimitations(device *objects.Device) {
 	if len(device.Name) > constants.MaxDeviceNameLength {
 		nbi.Logger.Warningf(

@@ -81,9 +81,6 @@ const (
 	ColorWhite      = "ffffff"
 )
 
-// Default mappings of sources to colors (for tags), fallback mechanism.
-// E.g. we name a source "prodvmware", tag "Source: prodvmware" is created
-// with our color.
 var SourceTagColorMap = map[SourceType]string{
 	Ovirt:        ColorDarkRed,
 	Vmware:       ColorLightGreen,
@@ -97,7 +94,6 @@ var SourceTagColorMap = map[SourceType]string{
 	OpenStack:    ColorRed,
 }
 
-// Each source Mapping for source type tag. E.g. tag "paloalto" -> color orange.
 var SourceTypeTagColorMap = map[SourceType]string{
 	Ovirt:        ColorRed,
 	Vmware:       ColorGreen,
@@ -112,11 +108,9 @@ var SourceTypeTagColorMap = map[SourceType]string{
 }
 
 const (
-	// API timeout in seconds.
 	DefaultAPITimeout = 15
 )
 
-// Magic numbers for dealing with bytes.
 const (
 	B   = 1
 	KB  = 1000 * B
@@ -129,7 +123,6 @@ const (
 	TiB = 1024 * GiB
 )
 
-// Magic numbers for dealing with IP addresses.
 const (
 	IPv4            = 4
 	IPv6            = 6
@@ -141,37 +134,29 @@ const (
 	HTTPSDefaultPort = 443
 )
 
-// Names used for netbox objects custom fields attribute.
 const (
-	// Custom Field for matching object with a source. This custom field is important
-	// for priority diff.
 	CustomFieldSourceName        = "source"
 	CustomFieldSourceLabel       = "Source"
 	CustomFieldSourceDescription = "Name of the source from which the object was collected"
 
-	// Custom field for adding source ID for each object.
 	CustomFieldSourceIDName        = "source_id"
 	CustomFieldSourceIDLabel       = "Source ID"
 	CustomFieldSourceIDDescription = "ID of the object on the source API"
 
-	// Custom field for all object to track when we have last seen them.
 	CustomFieldOrphanLastSeenName         = "orphan_last_seen"
 	CustomFieldOrphanLastSeenLabel        = "Orphan last seen"
 	CustomFieldOrphanLastSeenDescription  = "Last time the orphan object was seen"
 	CustomFieldOrphanLastSeenFormat       = "2006-01-02 15:04:05"
 	CustomFieldOrphanLastSeenDefaultValue = int(^uint(0) >> 1)
 
-	// Custom field dcim.device, so we can add number of cpu cores for each server.
 	CustomFieldHostCPUCoresName        = "host_cpu_cores"
 	CustomFieldHostCPUCoresLabel       = "Host CPU cores"
 	CustomFieldHostCPUCoresDescription = "Number of CPU cores on the host"
 
-	// Custom field for dcim.device, so we can add number of ram for each server.
 	CustomFieldHostMemoryName        = "host_memory"
 	CustomFieldHostMemoryLabel       = "Host memory"
 	CustomFieldHostMemoryDescription = "Amount of memory on the host"
 
-	// Custom fields for Hetzner Cloud Servers (VirtualMachines).
 	CustomFieldServerCPUTypeName     = "server_cpu_type"
 	CustomFieldServerCPUTypeLabel    = "CPU Type"
 	CustomFieldServerCPUTypeDesc     = "The type of CPU the server has"
@@ -182,18 +167,15 @@ const (
 	CustomFieldServerDeprecatedLabel = "Deprecated"
 	CustomFieldServerDeprecatedDesc  = "Whether the server type is deprecated"
 
-	// Custom field for dcim.device, so we can store uuid for it.
 	CustomFieldDeviceUUIDName        = "uuid"
 	CustomFieldDeviceUUIDLabel       = "uuid"
 	CustomFieldDeviceUUIDDescription = "Universally Unique Identifier for a device"
 
-	// Custom field for ModelTypeIPAddress, so we can determine if an ip is part of an arp table or not.
 	CustomFieldArpEntryName        = "arp_entry"
 	CustomFieldArpEntryLabel       = "Arp Entry"
 	CustomFieldArpEntryDescription = "Was this IP collected from ARP table"
 )
 
-// Device Role constants.
 const (
 	DeviceRoleFirewall            = "Firewall"
 	DeviceRoleFirewallDescription = "Device role for marking firewall device."
@@ -220,7 +202,6 @@ const (
 	DeviceRoleVMTemplateColor       = "82c1ea"
 )
 
-// Constants used for variables in our contexts.
 type CtxKey int
 
 const (
@@ -236,9 +217,7 @@ const (
 
 type ContentType string
 
-// Content types predefined in netbox.
 const (
-	// DCIM object types.
 	ContentTypeDcimDevice               ContentType = "dcim.device"
 	ContentTypeDcimDeviceRole           ContentType = "dcim.devicerole"
 	ContentTypeDcimDeviceType           ContentType = "dcim.devicetype"
@@ -252,18 +231,15 @@ const (
 	ContentTypeDcimVirtualDeviceContext ContentType = "dcim.virtualdevicecontext"
 	ContentTypeDcimMACAddress           ContentType = "dcim.macaddress"
 
-	// Extras object types.
 	ContentTypeExtrasCustomField ContentType = "extras.customfield"
 	ContentTypeExtrasTag         ContentType = "extras.tag"
 
-	// IPAM object types.
 	ContentTypeIpamIPAddress ContentType = "ipam.ipaddress"
 	ContentTypeIpamVlanGroup ContentType = "ipam.vlangroup"
 	ContentTypeIpamVlan      ContentType = "ipam.vlan"
 	ContentTypeIpamPrefix    ContentType = "ipam.prefix"
 	ContentTypeIpamVRF       ContentType = "ipam.vrf"
 
-	// Tenancy object types.
 	ContentTypeTenancyTenantGroup       ContentType = "tenancy.tenantgroup"
 	ContentTypeTenancyTenant            ContentType = "tenancy.tenant"
 	ContentTypeTenancyContact           ContentType = "tenancy.contact"
@@ -271,7 +247,6 @@ const (
 	ContentTypeTenancyContactGroup      ContentType = "tenancy.contactgroup"
 	ContentTypeTenancyContactRole       ContentType = "tenancy.contactrole"
 
-	// Virtualization object types.
 	ContentTypeVirtualizationCluster        ContentType = "virtualization.cluster"
 	ContentTypeVirtualizationClusterGroup   ContentType = "virtualization.clustergroup"
 	ContentTypeVirtualizationClusterType    ContentType = "virtualization.clustertype"
@@ -279,18 +254,14 @@ const (
 	ContentTypeVirtualizationVMInterface    ContentType = "virtualization.vminterface"
 	ContentTypeVirtualizationVirtualDisk    ContentType = "virtualization.virtualdisk"
 
-	// Wireless object type.
 	ContentTypeWirelessLink     ContentType = "wireless.wirelesslink"
 	ContentTypeWirelessLAN      ContentType = "wireless.wirelesslan"
 	ContentTypeWirelessLANGroup ContentType = "wireless.wirelesslangroup"
 )
 
-// Here all mappings are defined so we don't hardcode api paths of objects
-// in our code.
 type APIPath string
 
 const (
-	// Tenancy paths.
 	ContactGroupsAPIPath      APIPath = "/api/tenancy/contact-groups/"
 	ContactRolesAPIPath       APIPath = "/api/tenancy/contact-roles/"
 	ContactsAPIPath           APIPath = "/api/tenancy/contacts/"
@@ -298,14 +269,12 @@ const (
 	TenantGroupsAPIPath       APIPath = "/api/tenancy/tenant-groups/"
 	ContactAssignmentsAPIPath APIPath = "/api/tenancy/contact-assignments/"
 
-	// IPAM paths.
 	PrefixesAPIPath    APIPath = "/api/ipam/prefixes/"
 	VlanGroupsAPIPath  APIPath = "/api/ipam/vlan-groups/"
 	VlansAPIPath       APIPath = "/api/ipam/vlans/"
 	IPAddressesAPIPath APIPath = "/api/ipam/ip-addresses/"
 	VRFsAPIPath        APIPath = "/api/ipam/vrfs/"
 
-	// Virtualization paths.
 	ClusterTypesAPIPath    APIPath = "/api/virtualization/cluster-types/"
 	ClusterGroupsAPIPath   APIPath = "/api/virtualization/cluster-groups/"
 	ClustersAPIPath        APIPath = "/api/virtualization/clusters/"
@@ -313,7 +282,6 @@ const (
 	VMInterfacesAPIPath    APIPath = "/api/virtualization/interfaces/"
 	VirtualDisksAPIPath    APIPath = "/api/virtualization/virtual-disks/"
 
-	// DCIM paths.
 	DevicesAPIPath               APIPath = "/api/dcim/devices/"
 	MACAddressesAPIPath          APIPath = "/api/dcim/mac-addresses/"
 	DeviceRolesAPIPath           APIPath = "/api/dcim/device-roles/"
@@ -327,11 +295,9 @@ const (
 	PlatformsAPIPath             APIPath = "/api/dcim/platforms/"
 	VirtualDeviceContextsAPIPath APIPath = "/api/dcim/virtual-device-contexts/"
 
-	// Wireless paths.
 	WirelessLANsAPIPath      APIPath = "/api/wireless/wireless-lans/"
 	WirelessLANGroupsAPIPath APIPath = "/api/wireless/wireless-lan-groups/"
 
-	// Extras paths.
 	CustomFieldsAPIPath APIPath = "/api/extras/custom-fields/"
 	TagsAPIPath         APIPath = "/api/extras/tags/"
 )
@@ -353,15 +319,12 @@ var Arch2Bit = map[string]string{
 	"unknown": "unknown",
 }
 
-// Netbox's limitations for max length of some fields.
 const (
 	MaxInterfaceNameLength   = 64
 	MaxVMNameLength          = 64
 	MaxVMInterfaceNameLength = 64
 	MaxVirtualDiskNameLength = 64
 
-	//nolint:lll
-	// Limitations for devices https://github.com/netbox-community/netbox/blob/d03d302eef3819db64cad8ae74dc5255647045f6/netbox/dcim/models/device_components.py.
 	MaxDeviceNameLength   = 64
 	MaxSerialNumberLength = 50
 	MaxAssetTagLength     = 50

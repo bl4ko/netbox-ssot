@@ -26,7 +26,6 @@ func main() {
 		return
 	}
 	benchmarkCtx := context.WithValue(context.Background(), constants.CtxSourceKey, "benchmark")
-	// Initialize Logger
 	mainLogger, err := logger.New(config.Logger.Dest, config.Logger.Level)
 	if err != nil {
 		fmt.Println("Logger:", err)

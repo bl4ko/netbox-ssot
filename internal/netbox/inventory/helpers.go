@@ -9,8 +9,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// Inits default VlanGroup, which is required to group all Vlans that are not part of other
-// vlangroups into it. Each vlan is indexed by their (vlanGroup, vid).
 func (nbi *NetboxInventory) CreateDefaultVlanGroupForVlan(
 	ctx context.Context,
 	vlanSite *objects.Site,
@@ -42,8 +40,6 @@ func (nbi *NetboxInventory) CreateDefaultVlanGroupForVlan(
 	return nbVlanGroup, nil
 }
 
-// getIndexValuesForIPAddress returns the index values for the given IPAddress.
-// Index values are the type, name and owner name of the assigned object of the IPAddress.
 func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 	ipAddr *objects.IPAddress,
 ) (constants.ContentType, string, string, error) { //nolint:unparam
@@ -55,7 +51,7 @@ func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 			ipIfaceType = constants.ContentTypeDcimDevice
 			ipIface := nbi.GetInterfaceByID(ipAddr.AssignedObjectID)
 			if ipIface == nil {
-				return "", "", "", nil // Skip — interface not in inventory
+				return "", "", "", nil
 			}
 			ipIfaceName = ipIface.Name
 			if ipIface.Device != nil {
@@ -65,14 +61,13 @@ func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 			ipIfaceType = constants.ContentTypeVirtualizationVirtualMachine
 			ipIface := nbi.GetVMInterfaceByID(ipAddr.AssignedObjectID)
 			if ipIface == nil {
-				return "", "", "", nil // Skip — interface not in inventory
+				return "", "", "", nil
 			}
 			ipIfaceName = ipIface.Name
 			if ipIface.VM != nil {
 				ipIfaceParentName = ipIface.VM.Name
 			}
 		default:
-			// Types not handled by netbox-ssot (ex: FHRP Groups, L2VPN, etc.)
 			nbi.Logger.Debugf(
 				nbi.Ctx,
 				"IP address %s has unsupported assigned object type %q, indexing as unassigned",
@@ -96,7 +91,7 @@ func (nbi *NetboxInventory) getIndexValuesForMACAddress(
 			macIfaceType = constants.ContentTypeDcimDevice
 			macIface := nbi.GetInterfaceByID(macAddr.AssignedObjectID)
 			if macIface == nil {
-				return "", "", "", nil // Skip — interface not in inventory
+				return "", "", "", nil
 			}
 			macIfaceName = macIface.Name
 			if macIface.Device != nil {
@@ -106,7 +101,7 @@ func (nbi *NetboxInventory) getIndexValuesForMACAddress(
 			macIfaceType = constants.ContentTypeVirtualizationVirtualMachine
 			macIface := nbi.GetVMInterfaceByID(macAddr.AssignedObjectID)
 			if macIface == nil {
-				return "", "", "", nil // Skip — interface not in inventory
+				return "", "", "", nil
 			}
 			macIfaceName = macIface.Name
 			if macIface.VM != nil {
@@ -175,8 +170,6 @@ func (nbi *NetboxInventory) verifyMACAddressIndexExists(
 	}
 }
 
-// ipAddressIndexKey returns the index key for an IPAddress,
-// incorporating the VRF ID to avoid collisions across VRFs.
 func ipAddressIndexKey(ipAddress *objects.IPAddress) string {
 	if ipAddress.VRF != nil {
 		return fmt.Sprintf("vrf%d/%s", ipAddress.VRF.ID, ipAddress.Address)
@@ -184,10 +177,6 @@ func ipAddressIndexKey(ipAddress *objects.IPAddress) string {
 	return ipAddress.Address
 }
 
-// findIPAddressAcrossVRFs searches for an IP address across all VRFs in the index.
-// Used when a source doesn't specify a VRF (VRF=nil) to find existing objects
-// that may have been manually assigned to a VRF in NetBox.
-// Returns the index key and the found IP address, or empty string and nil if not found.
 func findIPAddressAcrossVRFs(index map[string]*objects.IPAddress, address string) (string, *objects.IPAddress) {
 	for key, ip := range index {
 		if ip.Address == address {
@@ -197,10 +186,6 @@ func findIPAddressAcrossVRFs(index map[string]*objects.IPAddress, address string
 	return "", nil
 }
 
-// findPrefixAcrossVRFs searches for a prefix across all VRFs in the index.
-// Used when a source doesn't specify a VRF (VRF=nil) to find existing prefixes
-// that may have been manually assigned to a VRF in NetBox.
-// Returns the VRF ID and the found prefix, or 0 and nil if not found.
 func findPrefixAcrossVRFs(vrfMap map[int]*objects.Prefix) (int, *objects.Prefix) {
 	for vrfID, prefix := range vrfMap {
 		return vrfID, prefix

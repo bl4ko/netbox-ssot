@@ -107,7 +107,7 @@ func TestResolveDomainConfig(t *testing.T) {
 			expectedDomainName:        "",
 			expectedDomainID:          "user123",
 			expectedProjectDomainName: "ProjectDomain",
-			expectedProjectDomainID:   "", // Do not inherit user domainID when projectDomainName is explicit
+			expectedProjectDomainID:   "",
 		},
 		{
 			name: "Complex: domainName set, projectDomainID explicit",
@@ -142,7 +142,7 @@ func TestResolveDomainConfig(t *testing.T) {
 			expectedDomainName:        "",
 			expectedDomainID:          "user789",
 			expectedProjectDomainName: "ProjectDomain",
-			expectedProjectDomainID:   "", // Do not inherit user domainID when projectDomainName is explicit
+			expectedProjectDomainID:   "",
 		},
 		{
 			name: "Empty strings treated as not set",
@@ -179,7 +179,6 @@ func TestResolveDomainConfig(t *testing.T) {
 	}
 }
 
-// TestResolveDomainConfig_IDPrecedence explicitly tests ID precedence rules.
 func TestResolveDomainConfig_IDPrecedence(t *testing.T) {
 	t.Run("domainID clears domainName", func(t *testing.T) {
 		cfg := &parser.SourceConfig{
@@ -225,7 +224,6 @@ func TestResolveDomainConfig_IDPrecedence(t *testing.T) {
 	})
 }
 
-// TestResolveDomainConfig_Fallbacks tests fallback behavior.
 func TestResolveDomainConfig_Fallbacks(t *testing.T) {
 	t.Run("projectDomainName falls back to domainName", func(t *testing.T) {
 		cfg := &parser.SourceConfig{
@@ -258,7 +256,6 @@ func TestResolveDomainConfig_Fallbacks(t *testing.T) {
 		}
 		result := resolveDomainConfig(cfg)
 
-		// Even though domainID would clear domainName, projectDomain* are explicit
 		if result.projectDomainName != "" {
 			t.Errorf(
 				"Expected projectDomainName to be cleared due to projectDomainID precedence, got %q",
@@ -271,7 +268,6 @@ func TestResolveDomainConfig_Fallbacks(t *testing.T) {
 	})
 }
 
-// TestResolveDomainConfig_DefaultFallback tests the 'Default' domain fallback.
 func TestResolveDomainConfig_DefaultFallback(t *testing.T) {
 	testCases := []struct {
 		name string

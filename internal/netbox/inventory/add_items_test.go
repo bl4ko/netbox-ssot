@@ -34,7 +34,6 @@ func TestNetboxInventory_AddTag(t *testing.T) {
 					Slug:        "new_tag",
 				},
 			},
-			// Mock echoes request body with injected ID.
 			want: &objects.Tag{
 				ID:          1,
 				Name:        "new tag",
@@ -108,7 +107,6 @@ func TestNetboxInventory_AddTenant(t *testing.T) {
 				ctx:       context.WithValue(context.Background(), constants.CtxSourceKey, "test"),
 				newTenant: &objects.Tenant{Name: "new tenant", Slug: "new_tenant"},
 			},
-			// Mock echoes request body with injected ID. AddTenant adds SsotTag before create.
 			want: &objects.Tenant{
 				NetboxObject: objects.NetboxObject{
 					ID:   3,
@@ -177,7 +175,6 @@ func TestNetboxInventory_AddSite(t *testing.T) {
 				ctx:     context.WithValue(context.Background(), constants.CtxSourceKey, "test"),
 				newSite: &objects.Site{Name: "new site", Slug: "new_site"},
 			},
-			// Mock echoes request body with injected ID. AddSite adds SsotTag before create.
 			want: &objects.Site{
 				NetboxObject: objects.NetboxObject{
 					ID:   3,
@@ -416,7 +413,7 @@ func TestNetboxInventory_AddContactAssignment(t *testing.T) {
 				Contact:   &objects.Contact{NetboxObject: objects.NetboxObject{ID: 1}, Name: "existing_contact1"},
 				Role:      &objects.ContactRole{NetboxObject: objects.NetboxObject{ID: 1}, Name: "existing_contact_role1"},
 			},
-			wantErr: true, // Echo-based mock can't unmarshal nested Contact back
+			wantErr: true,
 		},
 	}
 	for _, tt := range tests {
@@ -1040,8 +1037,6 @@ func TestNetboxInventory_AddMACAddress(t *testing.T) {
 }
 
 func TestNetboxInventory_AddPrefix(t *testing.T) {
-	// Start mock NetBox server that validates custom_fields payloads
-	// (rejects nested objects with "display" — mimics NetBox 4.2.x behavior)
 	mockServer := service.CreateMockServer()
 	defer mockServer.Close()
 	service.MockNetboxClient.BaseURL = mockServer.URL
@@ -1072,11 +1067,6 @@ func TestNetboxInventory_AddPrefix(t *testing.T) {
 			nbi:  MockInventory,
 			args: args{
 				ctx: context.WithValue(context.Background(), constants.CtxSourceKey, "new-source"),
-				// This prefix already exists in MockExistingPrefixes with a site_ref
-				// custom field that is a nested object (as returned by the NetBox API).
-				// The source field differs ("new-source" vs "test") which triggers a PATCH.
-				// Without sanitization, the PATCH payload would include the nested site_ref
-				// object with "display", causing NetBox to return 400.
 				newPrefix: &objects.Prefix{
 					Prefix: "10.0.0.0/24",
 				},
