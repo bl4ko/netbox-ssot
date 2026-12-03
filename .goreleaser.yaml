@@ -13,7 +13,7 @@ before:
 builds:
   - id: dynamic
     binary: netbox-ssot
-    main: ./cmd/netbox-ssot/main.go
+    main: ./cmd/netbox-ssot
     env:
       - CGO_ENABLED=0
     goos:
