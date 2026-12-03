@@ -14,7 +14,7 @@ go test -race ./...
 golangci-lint run
 
 # Run with config
-go run cmd/netbox-ssot/main.go -config config.yaml
+go run ./cmd/netbox-ssot -config config.yaml
 
 # Build multi-arch Docker image
 make build_and_push
