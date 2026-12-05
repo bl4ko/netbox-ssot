@@ -52,6 +52,9 @@
       "matchManagers": [
         "github-actions"
       ],
+      "matchPackageNames": [
+        "!bl4ko/shared-actions"
+      ],
       "groupName": "github actions"
     },
     {
