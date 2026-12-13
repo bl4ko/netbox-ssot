@@ -53,8 +53,8 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 		name     string
 		hwMac    string
 		guestMac string
-		wantIPv4 []string
-		wantIPv6 []string
+		wantIPv4 []vmwareGuestIP
+		wantIPv6 []vmwareGuestIP
 		wantMac  string
 		wantUp   bool
 	}{
@@ -62,8 +62,8 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 			name:     "case-only mismatch lower guest",
 			hwMac:    "00:50:56:AB:CD:EF",
 			guestMac: "00:50:56:ab:cd:ef",
-			wantIPv4: []string{"10.0.0.5/24"},
-			wantIPv6: []string{"fd00::5/64"},
+			wantIPv4: []vmwareGuestIP{{address: "10.0.0.5/24", status: &objects.IPAddressStatusDHCP}},
+			wantIPv6: []vmwareGuestIP{{address: "fd00::5/64", status: &objects.IPAddressStatusSLAAC}},
 			wantMac:  "00:50:56:AB:CD:EF",
 			wantUp:   true,
 		},
@@ -71,8 +71,8 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 			name:     "case-only mismatch lower hardware",
 			hwMac:    "00:50:56:ab:cd:ef",
 			guestMac: "00:50:56:AB:CD:EF",
-			wantIPv4: []string{"10.0.0.5/24"},
-			wantIPv6: []string{"fd00::5/64"},
+			wantIPv4: []vmwareGuestIP{{address: "10.0.0.5/24", status: &objects.IPAddressStatusDHCP}},
+			wantIPv6: []vmwareGuestIP{{address: "fd00::5/64", status: &objects.IPAddressStatusSLAAC}},
 			wantMac:  "00:50:56:AB:CD:EF",
 			wantUp:   true,
 		},
@@ -80,8 +80,8 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 			name:     "exact match",
 			hwMac:    "00:50:56:ab:cd:ef",
 			guestMac: "00:50:56:ab:cd:ef",
-			wantIPv4: []string{"10.0.0.5/24"},
-			wantIPv6: []string{"fd00::5/64"},
+			wantIPv4: []vmwareGuestIP{{address: "10.0.0.5/24", status: &objects.IPAddressStatusDHCP}},
+			wantIPv6: []vmwareGuestIP{{address: "fd00::5/64", status: &objects.IPAddressStatusSLAAC}},
 			wantMac:  "00:50:56:AB:CD:EF",
 			wantUp:   true,
 		},
@@ -89,8 +89,8 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 			name:     "different mac",
 			hwMac:    "00:50:56:ab:cd:ef",
 			guestMac: "00:50:56:ab:cd:00",
-			wantIPv4: []string{},
-			wantIPv6: []string{},
+			wantIPv4: []vmwareGuestIP{},
+			wantIPv6: []vmwareGuestIP{},
 			wantMac:  "00:50:56:AB:CD:EF",
 			wantUp:   false,
 		},
@@ -112,8 +112,16 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 						Connected:  true,
 						IpConfig: &types.NetIpConfigInfo{
 							IpAddress: []types.NetIpConfigInfoIpAddress{
-								{IpAddress: "10.0.0.5", PrefixLength: 24},
-								{IpAddress: "fd00::5", PrefixLength: 64},
+								{
+									IpAddress:    "10.0.0.5",
+									PrefixLength: 24,
+									Origin:       string(types.NetIpConfigInfoIpAddressOriginDhcp),
+								},
+								{
+									IpAddress:    "fd00::5",
+									PrefixLength: 64,
+									Origin:       string(types.NetIpConfigInfoIpAddressOriginLinklayer),
+								},
 							},
 						},
 					}},
@@ -138,4 +146,178 @@ func TestCollectVMInterfaceDataMatchesGuestNicMacCaseInsensitively(t *testing.T)
 			}
 		})
 	}
+}
+
+func TestExtractVirtualEthernetCard(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		device  types.BaseVirtualDevice
+		wantMAC string
+	}{
+		{
+			name:    "VirtualPCNet32",
+			device:  &types.VirtualPCNet32{VirtualEthernetCard: types.VirtualEthernetCard{MacAddress: "00:50:56:00:00:01"}},
+			wantMAC: "00:50:56:00:00:01",
+		},
+		{
+			name: "VirtualVmxnet3",
+			device: &types.VirtualVmxnet3{
+				VirtualVmxnet: types.VirtualVmxnet{
+					VirtualEthernetCard: types.VirtualEthernetCard{MacAddress: "00:50:56:00:00:02"},
+				},
+			},
+			wantMAC: "00:50:56:00:00:02",
+		},
+		{
+			name: "VirtualVmxnet3Vrdma",
+			device: &types.VirtualVmxnet3Vrdma{
+				VirtualVmxnet3: types.VirtualVmxnet3{
+					VirtualVmxnet: types.VirtualVmxnet{
+						VirtualEthernetCard: types.VirtualEthernetCard{MacAddress: "00:50:56:00:00:03"},
+					},
+				},
+			},
+			wantMAC: "00:50:56:00:00:03",
+		},
+		{
+			name:    "VirtualE1000e",
+			device:  &types.VirtualE1000e{VirtualEthernetCard: types.VirtualEthernetCard{MacAddress: "00:50:56:00:00:04"}},
+			wantMAC: "00:50:56:00:00:04",
+		},
+		{
+			name:    "VirtualEthernetCard base",
+			device:  &types.VirtualEthernetCard{MacAddress: "00:50:56:00:00:05"},
+			wantMAC: "00:50:56:00:00:05",
+		},
+		{
+			name:    "non-ethernet device returns nil",
+			device:  &types.VirtualDisk{},
+			wantMAC: "",
+		},
+		{
+			name:    "nil device returns nil",
+			device:  nil,
+			wantMAC: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := extractVirtualEthernetCard(tt.device)
+			if tt.wantMAC == "" {
+				if got != nil {
+					t.Fatalf("extractVirtualEthernetCard() = %+v, want nil", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("extractVirtualEthernetCard() = nil, want MAC %q", tt.wantMAC)
+			}
+			if got.MacAddress != tt.wantMAC {
+				t.Errorf("MacAddress = %q, want %q", got.MacAddress, tt.wantMAC)
+			}
+		})
+	}
+}
+
+func TestVmwareIPStatuses(t *testing.T) {
+	t.Parallel()
+
+	t.Run("host IPv4", func(t *testing.T) {
+		t.Parallel()
+		if got := vmwareHostIPv4Status(&types.HostIpConfig{Dhcp: true}); *got != objects.IPAddressStatusDHCP {
+			t.Errorf("DHCP host IPv4 = %v, want DHCP", *got)
+		}
+		if got := vmwareHostIPv4Status(&types.HostIpConfig{Dhcp: false}); *got != objects.IPAddressStatusActive {
+			t.Errorf("static host IPv4 = %v, want Active", *got)
+		}
+		if got := vmwareHostIPv4Status(nil); *got != objects.IPAddressStatusActive {
+			t.Errorf("nil host IPv4 = %v, want Active", *got)
+		}
+	})
+
+	t.Run("host IPv6", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name string
+			in   types.HostIpConfigIpV6Address
+			want objects.IPAddressStatus
+		}{
+			{
+				name: "deprecated overrides origin",
+				in: types.HostIpConfigIpV6Address{
+					Origin:   string(types.HostIpConfigIpV6AddressConfigTypeDhcp),
+					DadState: string(types.HostIpConfigIpV6AddressStatusDeprecated),
+				},
+				want: objects.IPAddressStatusDeprecated,
+			},
+			{
+				name: "dhcp origin",
+				in:   types.HostIpConfigIpV6Address{Origin: string(types.HostIpConfigIpV6AddressConfigTypeDhcp)},
+				want: objects.IPAddressStatusDHCP,
+			},
+			{
+				name: "linklayer origin maps to SLAAC",
+				in:   types.HostIpConfigIpV6Address{Origin: string(types.HostIpConfigIpV6AddressConfigTypeLinklayer)},
+				want: objects.IPAddressStatusSLAAC,
+			},
+			{
+				name: "manual defaults to active",
+				in:   types.HostIpConfigIpV6Address{Origin: string(types.HostIpConfigIpV6AddressConfigTypeManual)},
+				want: objects.IPAddressStatusActive,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if got := vmwareHostIPv6Status(tc.in); *got != tc.want {
+					t.Errorf("vmwareHostIPv6Status() = %v, want %v", *got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("guest IP", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name string
+			in   types.NetIpConfigInfoIpAddress
+			want objects.IPAddressStatus
+		}{
+			{
+				name: "deprecated state",
+				in: types.NetIpConfigInfoIpAddress{
+					Origin: string(types.NetIpConfigInfoIpAddressOriginLinklayer),
+					State:  string(types.NetIpConfigInfoIpAddressStatusDeprecated),
+				},
+				want: objects.IPAddressStatusDeprecated,
+			},
+			{
+				name: "dhcp origin",
+				in:   types.NetIpConfigInfoIpAddress{Origin: string(types.NetIpConfigInfoIpAddressOriginDhcp)},
+				want: objects.IPAddressStatusDHCP,
+			},
+			{
+				name: "linklayer origin",
+				in:   types.NetIpConfigInfoIpAddress{Origin: string(types.NetIpConfigInfoIpAddressOriginLinklayer)},
+				want: objects.IPAddressStatusSLAAC,
+			},
+			{
+				name: "empty defaults to active",
+				in:   types.NetIpConfigInfoIpAddress{},
+				want: objects.IPAddressStatusActive,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if got := vmwareGuestIPStatus(tc.in); *got != tc.want {
+					t.Errorf("vmwareGuestIPStatus() = %v, want %v", *got, tc.want)
+				}
+			})
+		}
+	})
 }
