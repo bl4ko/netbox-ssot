@@ -11,10 +11,11 @@ type IPAddressStatus struct {
 }
 
 var (
-	IPAddressStatusActive   = IPAddressStatus{Choice{Value: "active", Label: "Active"}}
-	IPAddressStatusReserved = IPAddressStatus{Choice{Value: "reserved", Label: "Reserved"}}
-	IPAddressStatusDHCP     = IPAddressStatus{Choice{Value: "dhcp", Label: "DHCP"}}
-	IPAddressStatusSLAAC    = IPAddressStatus{Choice{Value: "slaac", Label: "SLAAC"}}
+	IPAddressStatusActive     = IPAddressStatus{Choice{Value: "active", Label: "Active"}}
+	IPAddressStatusReserved   = IPAddressStatus{Choice{Value: "reserved", Label: "Reserved"}}
+	IPAddressStatusDeprecated = IPAddressStatus{Choice{Value: "deprecated", Label: "Deprecated"}}
+	IPAddressStatusDHCP       = IPAddressStatus{Choice{Value: "dhcp", Label: "DHCP"}}
+	IPAddressStatusSLAAC      = IPAddressStatus{Choice{Value: "slaac", Label: "SLAAC"}}
 )
 
 type IPAddressRole struct {

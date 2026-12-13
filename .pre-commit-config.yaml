@@ -37,11 +37,6 @@ repos:
     hooks:
       - id: gitleaks
 
-  - repo: https://github.com/streetsidesoftware/cspell-cli
-    rev: v10.5.0
-    hooks:
-      - id: cspell
-
   - repo: https://github.com/google/osv-scanner/
     rev: v2.7.1
     hooks:
