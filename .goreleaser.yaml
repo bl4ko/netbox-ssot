@@ -13,7 +13,7 @@ before:
 builds:
   - id: dynamic
     binary: netbox-ssot
-    main: ./cmd/netbox-ssot/main.go
+    main: ./cmd/netbox-ssot
     env:
       - CGO_ENABLED=0
     goos:
@@ -29,7 +29,6 @@ builds:
 archives:
   - formats:
       - tar.gz
-    # this name template makes the OS and Arch compatible with the results of `uname`.
     name_template: >-
       {{ .ProjectName }}_
       {{- title .Os }}_

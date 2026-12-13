@@ -37,7 +37,6 @@ func (nbi *NetboxInventory) DeleteOrphans(hard bool) error {
 
 		for _, orphanItem := range id2orphanItem {
 			if hard {
-				// Perform hard deletion
 				err := nbi.hardDelete(orphanItem)
 				if err != nil {
 					nbi.OrphanManager.Logger.Errorf(nbi.Ctx, "hard delete object: %s", err)
@@ -56,7 +55,6 @@ func (nbi *NetboxInventory) DeleteOrphans(hard bool) error {
 }
 
 func (nbi *NetboxInventory) hardDelete(orphanItem objects.OrphanItem) error {
-	// Perform hard deletion
 	err := nbi.NetboxAPI.DeleteObject(nbi.Ctx, orphanItem)
 	if err != nil {
 		return fmt.Errorf("failed deleting %s object: %s", orphanItem, err)
@@ -65,14 +63,11 @@ func (nbi *NetboxInventory) hardDelete(orphanItem objects.OrphanItem) error {
 }
 
 func (nbi *NetboxInventory) softDelete(orphanItem objects.OrphanItem) error {
-	// Perform soft deletion
-	// Add tag to the object to mark it as orphaned
 	todayDate := time.Now().Format(constants.CustomFieldOrphanLastSeenFormat)
 	if !orphanItem.GetNetboxObject().HasTag(nbi.OrphanManager.Tag) ||
 		orphanItem.GetNetboxObject().
 			GetCustomField(constants.CustomFieldOrphanLastSeenName) ==
 			nil {
-		// This OrphanItem has been marked as orphan for the first time
 		orphanItem.GetNetboxObject().AddTag(nbi.OrphanManager.Tag)
 		orphanItem.GetNetboxObject().
 			SetCustomField(constants.CustomFieldOrphanLastSeenName, todayDate)
@@ -80,7 +75,6 @@ func (nbi *NetboxInventory) softDelete(orphanItem objects.OrphanItem) error {
 			utils.StructToNetboxJSONMap(orphanItem.GetNetboxObject()),
 			[]string{"tags", "custom_fields"},
 		)
-		// Update object on the API
 		var err error
 		switch orphanItem.(type) {
 		case *objects.VlanGroup:

@@ -18,7 +18,6 @@ type VersionResponse struct {
 	NetboxVersion string `json:"netbox-version"`
 }
 
-// Standard response format from Netbox's API.
 type Response[T any] struct {
 	Count    int     `json:"count"`
 	Next     *string `json:"next"`
@@ -26,7 +25,6 @@ type Response[T any] struct {
 	Results  []T     `json:"results"`
 }
 
-// Function that queries and returns netbox version on success.
 func GetVersion(ctx context.Context, netboxClient *NetboxClient) (string, error) {
 	var versionResponse VersionResponse
 	netboxClient.Logger.Debugf(ctx, "Getting netbox's version")
@@ -45,17 +43,13 @@ func GetVersion(ctx context.Context, netboxClient *NetboxClient) (string, error)
 	return versionResponse.NetboxVersion, nil
 }
 
-// GetAll queries all objects of type T from Netbox's API.
-// It is querying objects via pagination of limit=200.
-//
-// extraParams in a string format of: &extraParam1=...&extraParam2=...
 func GetAll[T any](
 	ctx context.Context,
 	netboxClient *NetboxClient,
 	extraParams string,
 ) ([]T, error) {
 	var allResults []T
-	var dummy T // Dummy variable for extracting type of generic
+	var dummy T
 	path := mapper.Type2Path[reflect.TypeOf(dummy)]
 	if path == "" {
 		return nil, fmt.Errorf("path not found for type %T", dummy)
@@ -106,15 +100,13 @@ func GetAll[T any](
 	return allResults, nil
 }
 
-// Patch func patches the object of type T, with the given api path and body.
-// Path of the object (must contain the id), for example /api/dcim/devices/1/.
 func Patch[T any](
 	ctx context.Context,
 	netboxClient *NetboxClient,
 	objectID int,
 	body map[string]interface{},
 ) (*T, error) {
-	var dummy T // dummy variable for printf
+	var dummy T
 	objectPath := mapper.Type2Path[reflect.TypeOf(dummy)]
 	if objectPath == "" {
 		return nil, fmt.Errorf("path not found for type %T", dummy)
@@ -160,9 +152,8 @@ func Patch[T any](
 	return &objectResponse, nil
 }
 
-// Create func creates the new NetboxObject of type T, with the given api path and body.
 func Create[T any](ctx context.Context, netboxClient *NetboxClient, object *T) (*T, error) {
-	var dummy T // dummy variable for printf
+	var dummy T
 	objectPath := mapper.Type2Path[reflect.TypeOf(dummy)]
 	if objectPath == "" {
 		return nil, fmt.Errorf("path not found for type %T", dummy)
@@ -206,8 +197,6 @@ func Create[T any](ctx context.Context, netboxClient *NetboxClient, object *T) (
 	return &objectResponse, nil
 }
 
-// setFakeID assigns a fake ID to a Netbox object using reflection.
-// It handles both objects embedding NetboxObject and objects with a direct ID field.
 func setFakeID(object any, id int) {
 	v := reflect.ValueOf(object)
 	if v.Kind() == reflect.Pointer {
@@ -216,22 +205,17 @@ func setFakeID(object any, id int) {
 	if v.Kind() != reflect.Struct {
 		return
 	}
-	// Try embedded NetboxObject first
 	if nb := v.FieldByName("NetboxObject"); nb.IsValid() && nb.CanSet() {
 		if idField := nb.FieldByName("ID"); idField.IsValid() && idField.CanSet() {
 			idField.SetInt(int64(id))
 			return
 		}
 	}
-	// Fall back to direct ID field
 	if idField := v.FieldByName("ID"); idField.IsValid() && idField.CanSet() {
 		idField.SetInt(int64(id))
 	}
 }
 
-// Function that deletes object on path objectPath.
-// It deletes objects in pages of 50 so we don't stress
-// the API too much.
 func (api *NetboxClient) BulkDeleteObjects(
 	ctx context.Context,
 	objectPath constants.APIPath,
@@ -244,7 +228,6 @@ func (api *NetboxClient) BulkDeleteObjects(
 
 	const pageSize = 50
 
-	// Convert the map to a slice for easier slicing.
 	ids := make([]int, 0, len(idSet))
 	for id := range idSet {
 		ids = append(ids, id)
@@ -263,8 +246,6 @@ func (api *NetboxClient) BulkDeleteObjects(
 			end = len(ids)
 		}
 
-		// Netbox API supports only JSON request body in the following format:
-		// [ {"id": 1}, {"id": 2}, {"id": 3} ]
 		netboxFormatIDs := make([]map[string]int, 0, end-i)
 		for _, id := range ids[i:end] {
 			netboxFormatIDs = append(netboxFormatIDs, map[string]int{"id": id})
@@ -290,9 +271,6 @@ func (api *NetboxClient) BulkDeleteObjects(
 	return nil
 }
 
-// Function that deletes objectas on path objectPath.
-// It deletes a single object at a time. It is alternative to bulk delete
-// because if one delete fails other still go.
 func (api *NetboxClient) DeleteObject(ctx context.Context, idItem objects.IDItem) error {
 	if api.DryRun {
 		api.Logger.Infof(ctx, "[DRY-RUN] Would delete %T (ID: %d) at %s", idItem, idItem.GetID(), idItem.GetAPIPath())

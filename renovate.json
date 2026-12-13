@@ -41,22 +41,21 @@
       "automerge": true
     },
     {
+      "description": "Trivy gates the whole image, so its fixes must land in one PR",
       "matchManagers": [
-        "gomod"
+        "gomod",
+        "dockerfile"
       ],
-      "groupName": "go dependencies"
+      "groupName": "image dependencies"
     },
     {
       "matchManagers": [
         "github-actions"
       ],
-      "groupName": "github actions"
-    },
-    {
-      "matchManagers": [
-        "dockerfile"
+      "matchPackageNames": [
+        "!bl4ko/shared-actions"
       ],
-      "groupName": "dockerfile dependencies"
+      "groupName": "github actions"
     },
     {
       "matchManagers": [

@@ -6,7 +6,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/source/fmc/client"
 )
 
-// Init initializes the FMC source.
 func (fmcs *FMCSource) initObjects(c *client.FMCClient) error {
 	domains, err := fmcs.initDomains(c)
 	if err != nil {
@@ -51,21 +50,18 @@ func (fmcs *FMCSource) initDevices(c *client.FMCClient, domain client.Domain) er
 		}
 		fmcs.Devices[device.ID] = deviceInfo
 
-		// Initialize Device physical interfaces
 		fmcs.Logger.Debugf(fmcs.Ctx, "Getting physical interfaces for device %s", deviceInfo.Name)
 		err = fmcs.initDevicePhysicalInterfaces(c, domain, device)
 		if err != nil {
 			return fmt.Errorf("error initializing physical interfaces: %s", err)
 		}
 
-		// Initialize device VLAN interfaces
 		fmcs.Logger.Debugf(fmcs.Ctx, "Getting vlan interfaces for device %s", deviceInfo.Name)
 		err = fmcs.initDeviceVLANInterfaces(c, domain, device)
 		if err != nil {
 			return fmt.Errorf("error initializing vlan interfaces: %s", err)
 		}
 
-		// Initialize EtherChannel interfaces
 		fmcs.Logger.Debugf(
 			fmcs.Ctx,
 			"Getting etherchannel interfaces for device %s",
@@ -76,7 +72,6 @@ func (fmcs *FMCSource) initDevices(c *client.FMCClient, domain client.Domain) er
 			return fmt.Errorf("error initializing etherchannel interfaces: %s", err)
 		}
 
-		// Initialize SubInterfaces
 		fmcs.Logger.Debugf(fmcs.Ctx, "Getting subinterfaces for device %s", deviceInfo.Name)
 		err = fmcs.initDeviceSubInterfaces(c, domain, device)
 		if err != nil {

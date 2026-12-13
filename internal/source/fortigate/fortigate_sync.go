@@ -11,7 +11,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// SyncDevice creates default device in netbox representing Fortigate firewall.
 func (fs *FortigateSource) syncDevice(nbi *inventory.NetboxInventory) error {
 	deviceName := fs.SystemInfo.Hostname
 	if deviceName == "" {
@@ -110,7 +109,6 @@ func (fs *FortigateSource) syncDevice(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// syncInterfaces syncs all interfaces for firewall.
 func (fs *FortigateSource) syncInterfaces(nbi *inventory.NetboxInventory) error {
 	for _, iface := range fs.Ifaces {
 		switch iface.Type {
@@ -195,7 +193,6 @@ func (fs *FortigateSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 		}
 
 		if iface.Type == "vlan" {
-			// Add Vlan for interface
 			vlanID := iface.VlanID
 			vlanName := fmt.Sprintf("Vlan%d", vlanID)
 			vlanSite, err := common.MatchVlanToSite(
@@ -243,7 +240,6 @@ func (fs *FortigateSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 				return fmt.Errorf("add vlan: %s", err)
 			}
 
-			// Connect prefix with vlan
 			if NBIPAddress != nil {
 				prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(NBIPAddress.Address)
 				if err != nil {
@@ -273,8 +269,6 @@ func (fs *FortigateSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 	return nil
 }
 
-// syncInterfaceIPs is a helper function for syncInterfaces.
-// it synces IPs for an interface.
 func syncInterfaceIPs(
 	fs *FortigateSource,
 	nbi *inventory.NetboxInventory,
@@ -294,7 +288,6 @@ func syncInterfaceIPs(
 			if err != nil {
 				return nil, nil, fmt.Errorf("mask to bits: %s", err)
 			}
-			// VRF
 			ipVRF, err := common.MatchIPToVRF(fs.Ctx, nbi, ipAndMask[0], fs.SourceConfig.IPVrfRelations)
 			if err != nil {
 				fs.Logger.Warningf(fs.Ctx, "match ip to vrf for %s: %s", ipAndMask[0], err)
@@ -330,7 +323,6 @@ func syncInterfaceIPs(
 					if err != nil {
 						return nil, nil, fmt.Errorf("mask to bits: %s", err)
 					}
-					// VRF
 					ipVRF, err := common.MatchIPToVRF(fs.Ctx, nbi, ipAndMask[0], fs.SourceConfig.IPVrfRelations)
 					if err != nil {
 						fs.Logger.Warningf(fs.Ctx, "match ip to vrf for %s: %s", ipAndMask[0], err)
@@ -368,7 +360,6 @@ func syncInterfaceIPs(
 					if err != nil {
 						return nil, nil, fmt.Errorf("mask to bits: %s", err)
 					}
-					// VRF
 					ipVRF, err := common.MatchIPToVRF(fs.Ctx, nbi, ipAndMask[0], fs.SourceConfig.IPVrfRelations)
 					if err != nil {
 						fs.Logger.Warningf(fs.Ctx, "match ip to vrf for %s: %s", ipAndMask[0], err)

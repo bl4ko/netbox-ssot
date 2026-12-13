@@ -6,8 +6,6 @@ import (
 	"net/http"
 )
 
-// NewHTTPClient creates an http client with tls config depending on validateCert
-// and caFile parameter.
 func NewHTTPClient(validateCert bool, caFile string) (*http.Client, error) {
 	httpClient := &http.Client{}
 	if validateCert {

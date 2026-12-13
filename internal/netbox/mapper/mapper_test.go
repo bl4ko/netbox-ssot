@@ -83,7 +83,6 @@ func TestType2PathCompleteness(t *testing.T) {
 }
 
 func TestReverseMapDoesNotLoseEntries(t *testing.T) {
-	// Ensure no duplicate values in Type2Path that would cause reverseMap to drop entries.
 	seen := make(map[constants.APIPath]reflect.Type)
 	for typ, path := range Type2Path {
 		if prev, ok := seen[path]; ok {

@@ -23,11 +23,11 @@ func TestValidonfig(t *testing.T) {
 			Hostname:               "netbox.example.com",
 			HTTPScheme:             "https",
 			Port:                   666,
-			ValidateCert:           false, // Default
+			ValidateCert:           false,
 			Timeout:                constants.DefaultAPITimeout,
-			Tag:                    constants.SsotTagName,  // Default
-			TagColor:               constants.SsotTagColor, // Default
-			RemoveOrphans:          false,                  // Default
+			Tag:                    constants.SsotTagName,
+			TagColor:               constants.SsotTagColor,
+			RemoveOrphans:          false,
 			RemoveOrphansAfterDays: 5,
 		},
 		Sources: []SourceConfig{
@@ -61,8 +61,8 @@ func TestValidonfig(t *testing.T) {
 					"fd00::/8",
 				},
 				CollectArpData: true,
-				TagColor:       constants.SourceTagColorMap[constants.PaloAlto], // Default
-				Tag:            "Source: paloalto",                              // Default
+				TagColor:       constants.SourceTagColorMap[constants.PaloAlto],
+				Tag:            "Source: paloalto",
 				VlanSiteRelations: utils.RegexRelations{
 					{Regex: ".*", Value: "Default"},
 				},
@@ -88,8 +88,8 @@ func TestValidonfig(t *testing.T) {
 					"172.16.0.0/12",
 				},
 				ValidateCert: false,
-				Tag:          "Source: prodolvm", // Default
-				TagColor:     "aa1409",           // Default
+				Tag:          "Source: prodolvm",
+				TagColor:     "aa1409",
 				ClusterSiteRelations: utils.RegexRelations{
 					{Regex: "Cluster_NYC", Value: "New York"},
 					{Regex: "Cluster_FFM.*", Value: "Frankfurt"},
@@ -125,7 +125,6 @@ func TestValidonfig(t *testing.T) {
 		t.Errorf("got = %+v\nwant %+v\n", got, want)
 	}
 
-	// test string method
 	fmt.Printf("config: %v\n", got)
 }
 
@@ -165,7 +164,6 @@ func TestParseValidConfigs(t *testing.T) {
 			if err != nil {
 				t.Errorf("error parsing config: %s", err)
 			}
-			// Verify that logger config String() method works correctly
 			fmt.Println(config.Logger)
 		})
 	}
@@ -202,7 +200,6 @@ func TestIgnoreFlags(t *testing.T) {
 }
 
 func TestIgnoreFlagsDefaultFalse(t *testing.T) {
-	// valid_config2 has no ignore flags — verify they default to false
 	filename := filepath.Join("../../testdata/parser", "valid_config2.yaml")
 	config, err := ParseConfig(filename)
 	if err != nil {
@@ -218,13 +215,11 @@ func TestIgnoreFlagsDefaultFalse(t *testing.T) {
 	}
 }
 
-// Test case struct.
 type configTestCase struct {
 	filename    string
 	expectedErr string
 }
 
-// TestParseConfigInvalidConfigs runs through test cases of invalid configurations.
 func TestParseConfigInvalidConfigs(t *testing.T) {
 	testCases := []configTestCase{
 		{filename: "invalid_config1.yaml", expectedErr: "netbox.hostname: cannot be empty"},

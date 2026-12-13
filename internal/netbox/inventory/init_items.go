@@ -10,7 +10,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// Collect all tags from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initTags(ctx context.Context) error {
 	extraArgs := fmt.Sprintf("&fields=%s", utils.ExtractJSONTagsFromStructIntoString(objects.Tag{}))
 	nbTags, err := service.GetAll[objects.Tag](
@@ -28,7 +27,6 @@ func (nbi *NetboxInventory) initTags(ctx context.Context) error {
 	}
 	nbi.Logger.Debug(ctx, "Successfully collected tags from Netbox: ", nbi.tagsIndexByName)
 
-	// Create default tag for netbox-ssot microservice
 	ssotTag, err := nbi.AddTag(
 		ctx,
 		&objects.Tag{
@@ -44,7 +42,6 @@ func (nbi *NetboxInventory) initTags(ctx context.Context) error {
 
 	nbi.SsotTag = ssotTag
 
-	// Create default tag for orphaned objects
 	orphanTag, err := nbi.AddTag(
 		ctx,
 		&objects.Tag{
@@ -59,7 +56,6 @@ func (nbi *NetboxInventory) initTags(ctx context.Context) error {
 	}
 	nbi.OrphanManager.Tag = orphanTag
 
-	// Create default tag for device type overriding
 	ignoreDeviceTypeTag, err := nbi.AddTag(
 		ctx,
 		&objects.Tag{
@@ -77,7 +73,6 @@ func (nbi *NetboxInventory) initTags(ctx context.Context) error {
 	return nil
 }
 
-// Collects all tenants from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initTenants(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -87,7 +82,6 @@ func (nbi *NetboxInventory) initTenants(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of tenants by name for easier access
 	nbi.tenantsIndexByName = make(map[string]*objects.Tenant)
 	for i := range nbTenants {
 		tenant := &nbTenants[i]
@@ -97,7 +91,6 @@ func (nbi *NetboxInventory) initTenants(ctx context.Context) error {
 	return nil
 }
 
-// Collects all contacts from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initContacts(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -107,7 +100,6 @@ func (nbi *NetboxInventory) initContacts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of contacts by name for easier access
 	nbi.contactsIndexByName = make(map[string]*objects.Contact)
 	for i := range nbContacts {
 		contact := &nbContacts[i]
@@ -118,7 +110,6 @@ func (nbi *NetboxInventory) initContacts(ctx context.Context) error {
 	return nil
 }
 
-// Collects all contact roles from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initContactRoles(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -128,7 +119,6 @@ func (nbi *NetboxInventory) initContactRoles(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of contact roles by name for easier access
 	nbi.contactRolesIndexByName = make(map[string]*objects.ContactRole)
 	for i := range nbContactRoles {
 		contactRole := &nbContactRoles[i]
@@ -151,7 +141,6 @@ func (nbi *NetboxInventory) initContactAssignments(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of contacts by name for easier access
 	nbi.contactAssignmentsIndex = make(
 		map[constants.ContentType]map[int]map[int]map[int]*objects.ContactAssignment,
 	)
@@ -179,7 +168,6 @@ func (nbi *NetboxInventory) initContactAssignments(ctx context.Context) error {
 	return nil
 }
 
-// Initializes default admin contact role used for adding admin contacts of vms.
 func (nbi *NetboxInventory) initAdminContactRole(ctx context.Context) error {
 	_, err := nbi.AddContactRole(ctx, &objects.ContactRole{
 		NetboxObject: objects.NetboxObject{
@@ -194,7 +182,6 @@ func (nbi *NetboxInventory) initAdminContactRole(ctx context.Context) error {
 	return nil
 }
 
-// Collects all contact groups from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initContactGroups(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -204,7 +191,6 @@ func (nbi *NetboxInventory) initContactGroups(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of contact groups by name for easier access
 	nbi.contactGroupsIndexByName = make(map[string]*objects.ContactGroup)
 	for i := range nbContactGroups {
 		contactGroup := &nbContactGroups[i]
@@ -218,7 +204,6 @@ func (nbi *NetboxInventory) initContactGroups(ctx context.Context) error {
 	return nil
 }
 
-// Collects all sites from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initSites(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -228,7 +213,6 @@ func (nbi *NetboxInventory) initSites(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of sites by name for easier access
 	nbi.sitesIndexByName = make(map[string]*objects.Site)
 	for i := range nbSites {
 		site := &nbSites[i]
@@ -238,7 +222,6 @@ func (nbi *NetboxInventory) initSites(ctx context.Context) error {
 	return nil
 }
 
-// Collects all locations from Netbox API and stores them in the NetBoxInventory.
 func (nbi *NetboxInventory) initLocations(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -257,7 +240,6 @@ func (nbi *NetboxInventory) initLocations(ctx context.Context) error {
 	return nil
 }
 
-// Collects all site groups from Netbox API and stores them in the NetBoxInventory.
 func (nbi *NetboxInventory) initSiteGroups(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -267,7 +249,6 @@ func (nbi *NetboxInventory) initSiteGroups(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of sites by name for easier access
 	nbi.siteGroupsIndexByName = make(map[string]*objects.SiteGroup)
 	for i := range nbSiteGroups {
 		siteGroup := &nbSiteGroups[i]
@@ -281,8 +262,6 @@ func (nbi *NetboxInventory) initSiteGroups(ctx context.Context) error {
 	return nil
 }
 
-// initDefaultSite inits default site, which is used for hosts that have no corresponding site.
-// This is because site is required for adding new hosts.
 func (nbi *NetboxInventory) initDefaultSite(ctx context.Context) error {
 	_, err := nbi.AddSite(ctx, &objects.Site{
 		NetboxObject: objects.NetboxObject{
@@ -301,7 +280,6 @@ func (nbi *NetboxInventory) initDefaultSite(ctx context.Context) error {
 	return nil
 }
 
-// Collects all manufacturers from Netbox API and store them in NetBoxInventory.
 func (nbi *NetboxInventory) initManufacturers(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -311,7 +289,6 @@ func (nbi *NetboxInventory) initManufacturers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Initialize internal index of manufacturers by name
 	nbi.manufacturersIndexByName = make(map[string]*objects.Manufacturer)
 	for i := range nbManufacturers {
 		manufacturer := &nbManufacturers[i]
@@ -327,7 +304,6 @@ func (nbi *NetboxInventory) initManufacturers(ctx context.Context) error {
 	return nil
 }
 
-// Collects all platforms from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initPlatforms(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -337,7 +313,6 @@ func (nbi *NetboxInventory) initPlatforms(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Initialize internal index of platforms by name
 	nbi.platformsIndexByName = make(map[string]*objects.Platform)
 
 	for i, platform := range nbPlatforms {
@@ -354,7 +329,6 @@ func (nbi *NetboxInventory) initPlatforms(ctx context.Context) error {
 	return nil
 }
 
-// Collect all devices from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initDevices(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -364,9 +338,7 @@ func (nbi *NetboxInventory) initDevices(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Initialize main index of devices by Name and SiteId
 	nbi.devicesIndexByNameAndSiteID = make(map[string]map[int]*objects.Device)
-	// Initialize helper index of devices by ID
 	nbi.devicesIndexByID = make(map[int]*objects.Device)
 
 	for i, device := range nbDevices {
@@ -387,7 +359,6 @@ func (nbi *NetboxInventory) initDevices(ctx context.Context) error {
 	return nil
 }
 
-// Collect all devices from Netbox API and store them in the NetBoxInventory.
 func (nbi *NetboxInventory) initVirtualDeviceContexts(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -401,7 +372,6 @@ func (nbi *NetboxInventory) initVirtualDeviceContexts(ctx context.Context) error
 	if err != nil {
 		return err
 	}
-	// Initialize internal index of devices by Name and SiteId
 	nbi.virtualDeviceContextsIndex = make(
 		map[string]map[int]*objects.VirtualDeviceContext,
 	)
@@ -424,8 +394,6 @@ func (nbi *NetboxInventory) initVirtualDeviceContexts(ctx context.Context) error
 	return nil
 }
 
-// Collects all deviceRoles from Netbox API and store them in the
-// NetBoxInventory.
 func (nbi *NetboxInventory) initDeviceRoles(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -435,7 +403,6 @@ func (nbi *NetboxInventory) initDeviceRoles(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// We also create an index of device roles by name for easier access
 	nbi.deviceRolesIndexByName = make(map[string]*objects.DeviceRole)
 
 	for i := range nbDeviceRoles {
@@ -461,7 +428,6 @@ func (nbi *NetboxInventory) initCustomFields(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Initialize internal index of custom fields by name
 	nbi.customFieldsIndexByName = make(map[string]*objects.CustomField, len(customFields))
 	for i := range customFields {
 		customField := &customFields[i]
@@ -475,13 +441,7 @@ func (nbi *NetboxInventory) initCustomFields(ctx context.Context) error {
 	return nil
 }
 
-// This function Initializes all custom fields required for servers and other objects
-// Currently these are two:
-// - host_cpu_cores
-// - host_memory
-// - sourceId - this is used to store the ID of the source object in Netbox (interfaces).
 func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
-	// Custom field for storing object's source name.
 	_, err := nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldSourceName,
 		Label:                 constants.CustomFieldSourceLabel,
@@ -527,9 +487,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("add source custom field %s", err)
 	}
-	// Custom field for marking when the object was last seen.
-	// This is useful for orphan manager so we can delete objects
-	// that haven't been seen for a while.
 	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldOrphanLastSeenName,
 		Label:                 constants.CustomFieldOrphanLastSeenLabel,
@@ -576,7 +533,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("add last seen custom field: %s", err)
 	}
-	// Custom field for storing object's source id.
 	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldSourceIDName,
 		Label:                 constants.CustomFieldSourceIDLabel,
@@ -621,7 +577,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("add source_id custom field %s", err)
 	}
-	// Custom field for storing number of CPU cores for device (server).
 	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldHostCPUCoresName,
 		Label:                 constants.CustomFieldHostCPUCoresLabel,
@@ -638,7 +593,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("add host cpu cores custom field: %s", err)
 	}
-	// Custom field for storing the amount of the RAM on the device (server).
 	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldHostMemoryName,
 		Label:                 constants.CustomFieldHostMemoryLabel,
@@ -701,7 +655,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("add server deprecated custom field: %s", err)
 	}
-	// custom field for storing uuid of the device.
 	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldDeviceUUIDName,
 		Label:                 constants.CustomFieldDeviceUUIDLabel,
@@ -718,7 +671,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("add device uuid custom field: %s", err)
 	}
-	// Custom field for determining if an IP address was obtained from the arp table.
 	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
 		Name:                  constants.CustomFieldArpEntryName,
 		Label:                 constants.CustomFieldArpEntryLabel,
@@ -738,7 +690,6 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	return nil
 }
 
-// Collects all nbClusters from Netbox API and stores them in the NetBoxInventory.
 func (nbi *NetboxInventory) initClusterGroups(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -748,7 +699,6 @@ func (nbi *NetboxInventory) initClusterGroups(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Initialize internal index of cluster groups by name
 	nbi.clusterGroupsIndexByName = make(map[string]*objects.ClusterGroup)
 
 	for i := range nbClusterGroups {
@@ -764,7 +714,6 @@ func (nbi *NetboxInventory) initClusterGroups(ctx context.Context) error {
 	return nil
 }
 
-// Collects all ClusterTypes from Netbox API and stores them in the NetBoxInventory.
 func (nbi *NetboxInventory) initClusterTypes(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -775,7 +724,6 @@ func (nbi *NetboxInventory) initClusterTypes(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of cluster types by name
 	nbi.clusterTypesIndexByName = make(map[string]*objects.ClusterType)
 	for i := range nbClusterTypes {
 		clusterType := &nbClusterTypes[i]
@@ -791,7 +739,6 @@ func (nbi *NetboxInventory) initClusterTypes(ctx context.Context) error {
 	return nil
 }
 
-// Collects all clusters from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initClusters(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -802,7 +749,6 @@ func (nbi *NetboxInventory) initClusters(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of clusters by name
 	nbi.clustersIndexByName = make(map[string]*objects.Cluster)
 
 	for i := range nbClusters {
@@ -825,7 +771,6 @@ func (nbi *NetboxInventory) initDeviceTypes(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of device types by model
 	nbi.deviceTypesIndexByModel = make(map[string]*objects.DeviceType)
 	for i := range nbDeviceTypes {
 		deviceType := &nbDeviceTypes[i]
@@ -841,7 +786,6 @@ func (nbi *NetboxInventory) initDeviceTypes(ctx context.Context) error {
 	return nil
 }
 
-// Collects all interfaces from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initInterfaces(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -852,9 +796,7 @@ func (nbi *NetboxInventory) initInterfaces(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize main index of interfaces by device id and name
 	nbi.interfacesIndexByDeviceIDAndName = make(map[int]map[string]*objects.Interface)
-	// Initialize helper index for interfaces by ID
 	nbi.interfacesIndexByID = make(map[int]*objects.Interface)
 
 	for i := range nbInterfaces {
@@ -877,7 +819,6 @@ func (nbi *NetboxInventory) initInterfaces(ctx context.Context) error {
 	return nil
 }
 
-// Collects all vlans from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initVlanGroups(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -888,7 +829,6 @@ func (nbi *NetboxInventory) initVlanGroups(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of vlans by name
 	nbi.vlanGroupsIndexByName = make(map[string]*objects.VlanGroup)
 
 	for i := range nbVlanGroups {
@@ -901,7 +841,6 @@ func (nbi *NetboxInventory) initVlanGroups(ctx context.Context) error {
 	return nil
 }
 
-// Collects all vlans from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initVlans(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -912,15 +851,11 @@ func (nbi *NetboxInventory) initVlans(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of vlans by VlanGroupId and Vid
 	nbi.vlansIndexByVlanGroupIDAndVID = make(map[int]map[int]*objects.Vlan)
 
 	for i := range nbVlans {
 		vlan := &nbVlans[i]
 		if vlan.Group == nil {
-			// Update all existing vlans with default vlanGroup. This only happens
-			// when there are predefined vlans in netbox. This is required because
-			// vlans are indexed by vlan group.
 			defaultVlanGroup, err := nbi.CreateDefaultVlanGroupForVlan(nbi.Ctx, vlan.Site)
 			if err != nil {
 				return fmt.Errorf("create default vlan group for vlan: %s", err)
@@ -942,7 +877,6 @@ func (nbi *NetboxInventory) initVlans(ctx context.Context) error {
 	return nil
 }
 
-// Collects all vms from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initVMs(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -953,7 +887,6 @@ func (nbi *NetboxInventory) initVMs(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of VMs by name and cluster id
 	nbi.vmsIndexByNameAndClusterID = make(map[string]map[int]*objects.VM)
 	nbi.vmsIndexByID = make(map[int]*objects.VM)
 
@@ -979,7 +912,6 @@ func (nbi *NetboxInventory) initVMs(ctx context.Context) error {
 	return nil
 }
 
-// Collects all VMInterfaces from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initVMInterfaces(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -990,7 +922,6 @@ func (nbi *NetboxInventory) initVMInterfaces(ctx context.Context) error {
 		return fmt.Errorf("Init vm interfaces: %s", err)
 	}
 
-	// Initialize internal index of VM interfaces by VM id and name
 	nbi.vmInterfacesIndexByVMIdAndName = make(map[int]map[string]*objects.VMInterface)
 	nbi.vmInterfacesIndexByID = make(map[int]*objects.VMInterface)
 	for i := range nbVMInterfaces {
@@ -1011,7 +942,6 @@ func (nbi *NetboxInventory) initVMInterfaces(ctx context.Context) error {
 	return nil
 }
 
-// Collects all IP addresses from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initIPAddresses(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -1031,7 +961,6 @@ func (nbi *NetboxInventory) initIPAddresses(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("get index values for ip address: %s", err)
 		}
-		// Skip IP addresses whose assigned interface is not in inventory
 		if ipAddr.AssignedObjectType != "" && ifaceType == "" {
 			continue
 		}
@@ -1058,7 +987,6 @@ func (nbi *NetboxInventory) initMACAddresses(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Initializes internal indexx
 	nbi.macAddressesIndex = make(
 		map[constants.ContentType]map[string]map[string]map[string]*objects.MACAddress,
 	)
@@ -1070,7 +998,6 @@ func (nbi *NetboxInventory) initMACAddresses(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("get index values for mac address: %s", err)
 		}
-		// Skip MAC addresses whose assigned interface is not in inventory
 		if macAddress.AssignedObjectType != "" && ifaceType == "" {
 			continue
 		}
@@ -1087,7 +1014,6 @@ func (nbi *NetboxInventory) initMACAddresses(ctx context.Context) error {
 	return nil
 }
 
-// Collects all Prefixes from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initPrefixes(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -1121,7 +1047,6 @@ func (nbi *NetboxInventory) initPrefixes(ctx context.Context) error {
 	return nil
 }
 
-// Collects all WirelessLANs from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initWirelessLANs(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -1132,7 +1057,6 @@ func (nbi *NetboxInventory) initWirelessLANs(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of WirelessLANs by SSID
 	nbi.wirelessLANsIndexBySSID = make(map[string]*objects.WirelessLAN)
 
 	for i := range nbWirelessLans {
@@ -1148,7 +1072,6 @@ func (nbi *NetboxInventory) initWirelessLANs(ctx context.Context) error {
 	return nil
 }
 
-// Collects all WirelessLANGroups from Netbox API and stores them to local inventory.
 func (nbi *NetboxInventory) initWirelessLANGroups(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -1163,7 +1086,6 @@ func (nbi *NetboxInventory) initWirelessLANGroups(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of WirelessLanGroups by SSID
 	nbi.wirelessLANGroupsIndexByName = make(map[string]*objects.WirelessLANGroup)
 
 	for i := range nbWirelessLanGroups {
@@ -1179,8 +1101,6 @@ func (nbi *NetboxInventory) initWirelessLANGroups(ctx context.Context) error {
 	return nil
 }
 
-// initVirtualDisks collects all virtual disks from Netbox API
-// and stores them to local inventory.
 func (nbi *NetboxInventory) initVirtualDisks(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",
@@ -1191,7 +1111,6 @@ func (nbi *NetboxInventory) initVirtualDisks(ctx context.Context) error {
 		return err
 	}
 
-	// Initialize internal index of virtual disks by name and VM id
 	nbi.virtualDisksIndexByVMIDAndName = make(map[int]map[string]*objects.VirtualDisk)
 
 	for i := range nbVirtualDisks {
@@ -1207,8 +1126,6 @@ func (nbi *NetboxInventory) initVirtualDisks(ctx context.Context) error {
 	return nil
 }
 
-// initVRFs collects all VRF from Netbox API
-// and stores them to local inventory.
 func (nbi *NetboxInventory) initVRFs(ctx context.Context) error {
 	extraArgs := fmt.Sprintf(
 		"&fields=%s",

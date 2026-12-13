@@ -21,12 +21,9 @@ import (
 	"github.com/vmware/govmomi/vim25/soap"
 )
 
-// VmwareSource represents an vsphere source.
-//
 //nolint:revive
 type VmwareSource struct {
 	common.Config
-	// Vmware API data initialized in init functions
 	Disks       map[string]mo.Datastore
 	DataCenters map[string]mo.Datacenter
 	Clusters    map[string]mo.ClusterComputeResource
@@ -34,29 +31,21 @@ type VmwareSource struct {
 	Vms         map[string]mo.VirtualMachine
 	Networks    NetworkData
 
-	// Relations between objects "object_id": "object_id"
-	Cluster2Datacenter map[string]string // ClusterKey -> DatacenterKey
-	Host2Cluster       map[string]string // HostKey -> ClusterKey
-	VM2Host            map[string]string // VmKey ->  HostKey
+	Cluster2Datacenter map[string]string
+	Host2Cluster       map[string]string
+	VM2Host            map[string]string
 
-	// CustomField2Name is a map of custom field ids to their names
 	CustomFieldID2Name map[int32]string
-	// Object2Tags is a map of object ids to their tags
-	Object2Tags   map[string][]*tags.Tag
-	Object2NBTags map[string][]*objects.Tag // Created in sync function
+	Object2Tags        map[string][]*tags.Tag
+	Object2NBTags      map[string][]*objects.Tag
 }
 
 type NetworkData struct {
-	// DistributedVirtualPortgroups: Portgroup.key -> PortgroupData
 	DistributedVirtualPortgroups map[string]*DistributedPortgroupData
-	// Vid2Name is a Helper map, for quickly obtaining name of the vid
-	Vid2Name map[int]string
-	// HostVirtualSwitches: hostName -> VSwitchName-> VSwitchData
-	HostVirtualSwitches map[string]map[string]*HostVirtualSwitchData
-	// HostProxySwitches: hostName -> PSwitchName -> HostProxySwitchData
-	HostProxySwitches map[string]map[string]*HostProxySwitchData
-	// HostPortgroups: hostname -> Portgroup.Spec.Name -> HostPortgroupData
-	HostPortgroups map[string]map[string]*HostPortgroupData
+	Vid2Name                     map[int]string
+	HostVirtualSwitches          map[string]map[string]*HostVirtualSwitchData
+	HostProxySwitches            map[string]map[string]*HostProxySwitchData
+	HostPortgroups               map[string]map[string]*HostPortgroupData
 }
 
 type DistributedPortgroupData struct {
@@ -85,12 +74,10 @@ type HostPortgroupData struct {
 }
 
 func (vc *VmwareSource) Init() error {
-	// Initialize the connection
 	vc.Logger.Debug(vc.Ctx, "vmware source ", vc.SourceConfig.Name)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Correctly handle backslashes in username and password
 	escapedUsername := url.PathEscape(vc.SourceConfig.Username)
 	escapedPassword := url.PathEscape(vc.SourceConfig.Password)
 
@@ -108,7 +95,6 @@ func (vc *VmwareSource) Init() error {
 		return fmt.Errorf("failed parsing url for %s with error %s", vc.SourceConfig.Hostname, err)
 	}
 
-	// How to set custom ca certificates for govmomi: https://github.com/vmware/govmomi/issues/1200#issuecomment-412950179
 	soapClient := soap.NewClient(url, !vc.SourceConfig.ValidateCert)
 	if vc.CAFile != "" {
 		err = soapClient.SetRootCAs(vc.CAFile)
@@ -121,26 +107,18 @@ func (vc *VmwareSource) Init() error {
 		return fmt.Errorf("failed creating a govmomi client with an error: %s", err)
 	}
 
-	// Create a SessionManager and login to authenticate the session
 	sessionManager := session.NewManager(vim25Client)
 
-	// Perform login
 	if err = sessionManager.Login(ctx, url.User); err != nil {
 		return fmt.Errorf("login failed: %s", err)
 	}
 
-	// View manager is used to create and manage views. Views are a mechanism in vSphere
-	// to group and manage objects in the inventory.
 	viewManager := view.NewManager(vim25Client)
 
-	// viewType specifies the types of objects to be included in our container view.
-	// Each string in this slice represents a different vSphere Managed Object type.
 	viewType := []string{
 		"Datastore", "Datacenter", "ClusterComputeResource", "HostSystem", "VirtualMachine", "Network",
 	}
 
-	// A container view is a subset of the vSphere inventory, focusing on the specified
-	// object types, making it easier to manage and retrieve data for these objects.
 	containerView, err := viewManager.CreateContainerView(
 		ctx,
 		vim25Client.ServiceContent.RootFolder,
@@ -158,16 +136,11 @@ func (vc *VmwareSource) Init() error {
 		" established successfully",
 	)
 
-	// Create CustomFieldManager to map custom field ids to their names
-	// This is required to determine which custom field key is used for
-	// which custom field name (e.g.g 202 -> vm owner, 203 -> vm description...)
 	err = vc.CreateCustomFieldRelation(ctx, vim25Client)
 	if err != nil {
 		return fmt.Errorf("create custom field relation failed: %s", err)
 	}
 
-	// Find relation between data centers and clusters. Currently we have to manually traverse
-	// the tree to get this relation.
 	err = vc.CreateClusterDataCenterRelation(ctx, vim25Client)
 	if err != nil {
 		return fmt.Errorf("create cluster datacenter relation failed: %s", err)
@@ -178,7 +151,6 @@ func (vc *VmwareSource) Init() error {
 		return fmt.Errorf("create object tags relation failed: %s", err)
 	}
 
-	// Initialize items from vsphere API to local storage
 	initFunctions := []func(context.Context, *view.ContainerView) error{
 		vc.initNetworks,
 		vc.initDisks,
@@ -202,7 +174,6 @@ func (vc *VmwareSource) Init() error {
 		)
 	}
 
-	// Ensure the containerView is destroyed after we are done with it
 	err = containerView.Destroy(ctx)
 	if err != nil {
 		vc.Logger.Errorf(vc.Ctx, "failed destroying containerView: %s", err)
@@ -226,7 +197,6 @@ func (vc *VmwareSource) Init() error {
 	return nil
 }
 
-// Function that syncs all data from oVirt to Netbox.
 func (vc *VmwareSource) Sync(nbi *inventory.NetboxInventory) error {
 	syncFunctions := []func(*inventory.NetboxInventory) error{}
 	if !vc.SourceConfig.IgnoreTags {
@@ -272,8 +242,6 @@ func (vc *VmwareSource) Sync(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// Currently we have to traverse the vsphere tree to get datacenter to cluster relation
-// For other objects relations are available in with containerView.
 func (vc *VmwareSource) CreateClusterDataCenterRelation(
 	ctx context.Context,
 	client *vim25.Client,
@@ -288,7 +256,6 @@ func (vc *VmwareSource) CreateClusterDataCenterRelation(
 		finder.SetDatacenter(dc)
 		clusters, err := finder.ClusterComputeResourceList(ctx, "*")
 		if err != nil {
-			// fallback on single host clusters
 			clusters, err := finder.ComputeResourceList(ctx, "*")
 
 			if err != nil {
@@ -310,7 +277,6 @@ func (vc *VmwareSource) CreateClusterDataCenterRelation(
 	return nil
 }
 
-// Creates a map of custom field ids to their names.
 func (vc *VmwareSource) CreateCustomFieldRelation(ctx context.Context, client *vim25.Client) error {
 	cfm, err := object.GetCustomFieldsManager(client)
 	if err != nil {
@@ -329,8 +295,6 @@ func (vc *VmwareSource) CreateCustomFieldRelation(ctx context.Context, client *v
 	return nil
 }
 
-// Creates a map of object ids to their tags. This uses the rest api since tags
-// are not available in the containerView (see https://github.com/vmware/govmomi/issues/1825).
 func (vc *VmwareSource) CreateObjectTagsRelation(
 	ctx context.Context,
 	vim25client *vim25.Client,
