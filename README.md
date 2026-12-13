@@ -122,6 +122,9 @@ Example configuration can be found [here](#example-config).
 
 ### Source
 
+> [!NOTE]
+> Relations (e.g. `hostSiteRelations`, `clusterSiteRelations`, ...) are **evaluated in declaration order** and the first matching relation wins. Always list specific patterns **before** catch-all patterns (e.g. `.*`).
+
 | Parameter                                | Description                                                                                                              | Source Type                | Type     | Possible values                          | Default    | Required |
 |------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|----------------------------| -------- | ---------------------------------------- |------------| -------- |
 | `source.name`                            | Name of the data source.                                                                                                 | all                        | str      | any                                      | ""         | Yes      |
@@ -144,6 +147,7 @@ Example configuration can be found [here](#example-config).
 | `source.ignoreVMTemplates`               | Don't sync vm templates.                                                                                                 | [**vmware**, **proxmox**]  | bool     | [true, false]                            | false      | No       |
 | `source.ignoreVMDisks`                   | Don't sync virtual disks.                                                                                                | [**vmware**, **ovirt**, **proxmox**] | bool | [true, false]                        | false      | No       |
 | `source.ignoreTags`                      | Don't sync tags from source to NetBox.                                                                                   | [**vmware**]               | bool     | [true, false]                            | false      | No       |
+| `source.removeStaleTags`                 | Remove tags from NetBox objects when they are removed on the source. Note: this also removes manually added tags on those objects.| [**vmware**, **proxmox**]  | bool     | [true, false]                            | false      | No       |
 | `source.AssignDomainName`                | Suffix node name with `AssignDomainName`.                                                                                | [**proxmox**]              | str      | any                                      | ""         | No       |
 | `source.vlanPrefix`                      | Prefix vlan name with `vlanPrefix`.                                                                                      | [**vmware**]               | str      | any                                      | ""         | No       |
 | `source.datacenterClusterGroupRelations` | Regex relations in format `regex = clusterGroupName`, that map each datacenter that satisfies regex to clusterGroupname. | [**vmware**, **ovirt**]    | []string | any                                      | []         | No       |

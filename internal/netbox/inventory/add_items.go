@@ -17,7 +17,13 @@ func (nbi *NetboxInventory) AddTag(ctx context.Context, newTag *objects.Tag) (*o
 	defer nbi.tagsLock.Unlock()
 	if _, ok := nbi.tagsIndexByName[newTag.Name]; ok {
 		oldTag := nbi.tagsIndexByName[newTag.Name]
-		diffMap, err := utils.JSONDiffMapExceptID(newTag, oldTag, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newTag,
+			oldTag,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -55,7 +61,16 @@ func (nbi *NetboxInventory) AddTenant(
 	defer nbi.tenantsLock.Unlock()
 	if _, ok := nbi.tenantsIndexByName[newTenant.Name]; ok {
 		oldTenant := nbi.tenantsIndexByName[newTenant.Name]
-		diffMap, err := utils.JSONDiffMapExceptID(newTenant, oldTenant, false, nbi.SourcePriority)
+		if oldTenant.Slug != "" {
+			newTenant.Slug = oldTenant.Slug
+		}
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newTenant,
+			oldTenant,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +113,16 @@ func (nbi *NetboxInventory) AddSite(
 	defer nbi.sitesLock.Unlock()
 	if _, ok := nbi.sitesIndexByName[newSite.Name]; ok {
 		oldSite := nbi.sitesIndexByName[newSite.Name]
-		diffMap, err := utils.JSONDiffMapExceptID(newSite, oldSite, false, nbi.SourcePriority)
+		if oldSite.Slug != "" {
+			newSite.Slug = oldSite.Slug
+		}
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newSite,
+			oldSite,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -136,7 +160,13 @@ func (nbi *NetboxInventory) AddLocation(
 	defer nbi.locationsLock.Unlock()
 	if _, ok := nbi.locationsIndexByName[newLocation.Name]; ok {
 		oldLocation := nbi.locationsIndexByName[newLocation.Name]
-		diffMap, err := utils.JSONDiffMapExceptID(newLocation, oldLocation, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newLocation,
+			oldLocation,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -175,6 +205,7 @@ func (nbi *NetboxInventory) AddSiteGroup(
 			oldSiteGroup,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -224,6 +255,7 @@ func (nbi *NetboxInventory) AddContactRole(
 			oldContactRole,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -272,6 +304,7 @@ func (nbi *NetboxInventory) AddContactGroup(
 			oldContactGroup,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -317,7 +350,13 @@ func (nbi *NetboxInventory) AddContact(
 	if _, ok := nbi.contactsIndexByName[newContact.Name]; ok {
 		oldContact := nbi.contactsIndexByName[newContact.Name]
 		nbi.OrphanManager.RemoveItem(oldContact)
-		diffMap, err := utils.JSONDiffMapExceptID(newContact, oldContact, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newContact,
+			oldContact,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -378,7 +417,13 @@ func (nbi *NetboxInventory) AddContactAssignment(
 	if _, ok := nbi.contactAssignmentsIndex[newCA.ModelType][newCA.ObjectID][newCA.Contact.ID][newCA.Role.ID]; ok {
 		oldCA := nbi.contactAssignmentsIndex[newCA.ModelType][newCA.ObjectID][newCA.Contact.ID][newCA.Role.ID]
 		nbi.OrphanManager.RemoveItem(oldCA)
-		diffMap, err := utils.JSONDiffMapExceptID(newCA, oldCA, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newCA,
+			oldCA,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -420,7 +465,13 @@ func (nbi *NetboxInventory) AddCustomField(
 	defer nbi.customFieldsLock.Unlock()
 	if _, ok := nbi.customFieldsIndexByName[newCf.Name]; ok {
 		oldCustomField := nbi.customFieldsIndexByName[newCf.Name]
-		diffMap, err := utils.JSONDiffMapExceptID(newCf, oldCustomField, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newCf,
+			oldCustomField,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -466,7 +517,13 @@ func (nbi *NetboxInventory) AddClusterGroup(
 	if _, ok := nbi.clusterGroupsIndexByName[newCg.Name]; ok {
 		oldCg := nbi.clusterGroupsIndexByName[newCg.Name]
 		nbi.OrphanManager.RemoveItem(oldCg)
-		diffMap, err := utils.JSONDiffMapExceptID(newCg, oldCg, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newCg,
+			oldCg,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -516,6 +573,7 @@ func (nbi *NetboxInventory) AddClusterType(
 			oldClusterType,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -571,7 +629,13 @@ func (nbi *NetboxInventory) AddCluster(
 	if _, ok := nbi.clustersIndexByName[newCluster.Name]; ok {
 		oldCluster := nbi.clustersIndexByName[newCluster.Name]
 		nbi.OrphanManager.RemoveItem(oldCluster)
-		diffMap, err := utils.JSONDiffMapExceptID(newCluster, oldCluster, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newCluster,
+			oldCluster,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -616,11 +680,15 @@ func (nbi *NetboxInventory) AddDeviceRole(
 	if _, ok := nbi.deviceRolesIndexByName[newDeviceRole.Name]; ok {
 		oldDeviceRole := nbi.deviceRolesIndexByName[newDeviceRole.Name]
 		nbi.OrphanManager.RemoveItem(oldDeviceRole)
+		if oldDeviceRole.Slug != "" {
+			newDeviceRole.Slug = oldDeviceRole.Slug
+		}
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newDeviceRole,
 			oldDeviceRole,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -671,6 +739,7 @@ func (nbi *NetboxInventory) AddManufacturer(
 			oldManufacturer,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -721,6 +790,7 @@ func (nbi *NetboxInventory) AddDeviceType(
 			oldDeviceType,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -771,6 +841,7 @@ func (nbi *NetboxInventory) AddPlatform(
 			oldPlatform,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -829,7 +900,13 @@ func (nbi *NetboxInventory) AddDevice(
 			newDevice.AddTag(nbi.IgnoreDeviceTypeTag)
 		}
 
-		diffMap, err := utils.JSONDiffMapExceptID(newDevice, oldDevice, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newDevice,
+			oldDevice,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -886,7 +963,13 @@ func (nbi *NetboxInventory) AddVirtualDeviceContext(
 	if _, ok := nbi.virtualDeviceContextsIndex[newVDC.Name][newVDC.Device.ID]; ok {
 		oldVDC := nbi.virtualDeviceContextsIndex[newVDC.Name][newVDC.Device.ID]
 		nbi.OrphanManager.RemoveItem(oldVDC)
-		diffMap, err := utils.JSONDiffMapExceptID(newVDC, oldVDC, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newVDC,
+			oldVDC,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -939,6 +1022,7 @@ func (nbi *NetboxInventory) AddVlanGroup(
 			oldVlanGroup,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -985,7 +1069,13 @@ func (nbi *NetboxInventory) AddVlan(
 	if _, ok := nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid]; ok {
 		oldVlan := nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid]
 		nbi.OrphanManager.RemoveItem(oldVlan)
-		diffMap, err := utils.JSONDiffMapExceptID(newVlan, oldVlan, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newVlan,
+			oldVlan,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -1037,6 +1127,7 @@ func (nbi *NetboxInventory) AddInterface(
 			oldInterface,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -1101,7 +1192,13 @@ func (nbi *NetboxInventory) AddVM(ctx context.Context, newVM *objects.VM) (*obje
 	}
 	if oldVM, ok := nbi.vmsIndexByNameAndClusterID[newVM.Name][newVMClusterID]; ok {
 		nbi.OrphanManager.RemoveItem(oldVM)
-		diffMap, err := utils.JSONDiffMapExceptID(newVM, oldVM, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newVM,
+			oldVM,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -1157,6 +1254,7 @@ func (nbi *NetboxInventory) AddVMInterface(
 			oldVMIface,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -1224,6 +1322,17 @@ func (nbi *NetboxInventory) AddIPAddress(
 		}
 	}
 
+	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; !ok {
+		if foundKey, foundIP := findIPAddressByHostAcrossVRFs(
+			nbi.ipAddressesIndex[objType][objName][ifaceName], newIPAddress.Address,
+		); foundIP != nil {
+			if newIPAddress.VRF == nil {
+				newIPAddress.VRF = foundIP.VRF
+			}
+			indexKey = foundKey
+		}
+	}
+
 	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; ok {
 		oldIPAddress := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]
 		nbi.OrphanManager.RemoveItem(oldIPAddress)
@@ -1232,6 +1341,7 @@ func (nbi *NetboxInventory) AddIPAddress(
 			oldIPAddress,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -1276,6 +1386,13 @@ func (nbi *NetboxInventory) AddIPAddress(
 				nbi.NetboxAPI,
 				fmt.Sprintf("&address=%s", url.QueryEscape(newIPAddress.Address)),
 			)
+			if getErr == nil && len(existingIPs) == 0 {
+				existingIPs, getErr = service.GetAll[objects.IPAddress](
+					ctx,
+					nbi.NetboxAPI,
+					fmt.Sprintf("&address=%s", url.QueryEscape(utils.GetIPAddressWithoutMask(newIPAddress.Address))),
+				)
+			}
 			if getErr != nil || len(existingIPs) == 0 {
 				return nil, err
 			}
@@ -1292,6 +1409,9 @@ func (nbi *NetboxInventory) AddIPAddress(
 				"dns_name":             newIPAddress.DNSName,
 				"tags":                 newIPAddress.Tags,
 				"custom_fields":        newIPAddress.CustomFields,
+			}
+			if chosenIP.Address != newIPAddress.Address {
+				patchData["address"] = newIPAddress.Address
 			}
 			patchedIP, patchErr := service.Patch[objects.IPAddress](ctx, nbi.NetboxAPI, chosenIP.ID, patchData)
 			if patchErr != nil {
@@ -1333,6 +1453,7 @@ func (nbi *NetboxInventory) AddMACAddress(
 			oldMACAddress,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -1409,7 +1530,13 @@ func (nbi *NetboxInventory) AddPrefix(
 	if _, ok := nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID]; ok {
 		oldPrefix := nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID]
 		nbi.OrphanManager.RemoveItem(oldPrefix)
-		diffMap, err := utils.JSONDiffMapExceptID(newPrefix, oldPrefix, false, nbi.SourcePriority)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newPrefix,
+			oldPrefix,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -1460,6 +1587,7 @@ func (nbi *NetboxInventory) AddWirelessLAN(
 			oldWirelessLan,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -1510,6 +1638,7 @@ func (nbi *NetboxInventory) AddWirelessLANGroup(
 			oldWirelessLANGroup,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err
@@ -1570,6 +1699,7 @@ func (nbi *NetboxInventory) AddVirtualDisk(
 			oldVirtualDisk,
 			false,
 			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
 			return nil, err

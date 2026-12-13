@@ -62,6 +62,7 @@ func JSONDiffMapExceptID(
 	newObj, existingObj interface{},
 	resetFields bool,
 	source2priority map[string]int,
+	staleTagRemovalSourceTags map[string]bool,
 ) (map[string]interface{}, error) {
 	diff := make(map[string]interface{})
 
@@ -97,6 +98,7 @@ func JSONDiffMapExceptID(
 				existingObject.Field(i).Interface(),
 				resetFields,
 				source2priority,
+				staleTagRemovalSourceTags,
 			)
 			if err != nil {
 				return nil, fmt.Errorf(
@@ -138,7 +140,14 @@ func JSONDiffMapExceptID(
 			}
 
 		case reflect.Slice:
-			err := addSliceDiff(newObjectField, existingObjectField, jsonTag, hasPriority, diff)
+			err := addSliceDiff(
+				newObjectField,
+				existingObjectField,
+				jsonTag,
+				hasPriority,
+				staleTagRemovalSourceTags,
+				diff,
+			)
 			if err != nil {
 				return nil, fmt.Errorf(
 					"error processing JsonDiffMapExceptID when processing slice %s",
@@ -175,7 +184,9 @@ func JSONDiffMapExceptID(
 func mergeTagSlices(
 	newSlice reflect.Value,
 	existingSlice reflect.Value,
+	staleTagRemovalSourceTags map[string]bool,
 ) ([]IDObject, bool, error) {
+	removeStaleTags := false
 	newTagsByID := make(map[int]*objects.Tag)
 	for i := 0; i < newSlice.Len(); i++ {
 		elem := newSlice.Index(i)
@@ -188,9 +199,11 @@ func mergeTagSlices(
 			if !ok2 {
 				return nil, false, fmt.Errorf("tag slice contains non-Tag element")
 			}
-			newTagsByID[tagVal.ID] = &tagVal
-		} else {
-			newTagsByID[tag.ID] = tag
+			tag = &tagVal
+		}
+		newTagsByID[tag.ID] = tag
+		if staleTagRemovalSourceTags[tag.Name] {
+			removeStaleTags = true
 		}
 	}
 
@@ -206,7 +219,7 @@ func mergeTagSlices(
 		result = append(result, IDObject{ID: id})
 	}
 
-	if existingSlice.IsValid() {
+	if existingSlice.IsValid() && !removeStaleTags {
 		for i := 0; i < existingSlice.Len(); i++ {
 			elem := existingSlice.Index(i)
 			if elem.Kind() == reflect.Pointer {
@@ -259,6 +272,7 @@ func addSliceDiff(
 	existingSlice reflect.Value,
 	jsonTag string,
 	hasPriority bool,
+	staleTagRemovalSourceTags map[string]bool,
 	diffMap map[string]interface{},
 ) error {
 	if !hasPriority {
@@ -273,7 +287,7 @@ func addSliceDiff(
 	}
 
 	if jsonTag == "tags" {
-		mergedTags, changed, err := mergeTagSlices(newSlice, existingSlice)
+		mergedTags, changed, err := mergeTagSlices(newSlice, existingSlice, staleTagRemovalSourceTags)
 		if err != nil {
 			return fmt.Errorf("merge tag slices: %s", err)
 		}
@@ -440,6 +454,11 @@ func sanitizeCustomFieldValue(val interface{}) interface{} {
 	if m, ok := val.(map[string]interface{}); ok {
 		if id, hasID := m["id"]; hasID {
 			return id
+		}
+		if value, hasValue := m["value"]; hasValue {
+			if _, hasLabel := m["label"]; hasLabel {
+				return value
+			}
 		}
 	}
 	if s, ok := val.([]interface{}); ok {
