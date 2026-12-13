@@ -12,7 +12,6 @@ import (
 	devices "github.com/src-doo/go-devicetype-library/pkg"
 )
 
-// Syncs dnac sites to netbox inventory.
 func (is *IOSXESource) syncDevice(nbi *inventory.NetboxInventory) error {
 	var err error
 	deviceName := is.SystemInfo.Hostname
@@ -71,8 +70,6 @@ func (is *IOSXESource) syncDevice(nbi *inventory.NetboxInventory) error {
 		return fmt.Errorf("match host to tenant: %s", err)
 	}
 
-	// Match host to a role. First test if user provided relations, if
-	// not use default switch role.
 	var deviceRole *objects.DeviceRole
 	if len(is.SourceConfig.HostRoleRelations) > 0 {
 		deviceRole, err = common.MatchHostToRole(
@@ -102,7 +99,7 @@ func (is *IOSXESource) syncDevice(nbi *inventory.NetboxInventory) error {
 		return fmt.Errorf("match host to site: %s", err)
 	}
 
-	devicePlatformName := "IOS-XE" // TODO
+	devicePlatformName := "IOS-XE"
 	devicePlatform, err := nbi.AddPlatform(is.Ctx, &objects.Platform{
 		Name:         devicePlatformName,
 		Slug:         utils.Slugify(devicePlatformName),
@@ -182,7 +179,6 @@ func (is *IOSXESource) syncArpTable(nbi *inventory.NetboxInventory) error {
 		return nil
 	}
 
-	// We tag it with special tag for arp data.
 	arpTag, err := nbi.AddTag(is.Ctx, &objects.Tag{
 		Name:        constants.DefaultArpTagName,
 		Slug:        utils.Slugify(constants.DefaultArpTagName),
@@ -205,7 +201,6 @@ func (is *IOSXESource) syncArpTable(nbi *inventory.NetboxInventory) error {
 			dnsName := utils.ReverseLookup(arpEntry.Address)
 			defaultMask := 32
 			addressWithMask := fmt.Sprintf("%s/%d", arpEntry.Address, defaultMask)
-			// VRF
 			ipVRF, err := common.MatchIPToVRF(is.Ctx, nbi, arpEntry.Address, is.SourceConfig.IPVrfRelations)
 			if err != nil {
 				is.Logger.Warningf(is.Ctx, "match ip to vrf for %s: %s", arpEntry.Address, err)
@@ -237,8 +232,6 @@ func (is *IOSXESource) syncArpTable(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// iosxePortSpeedToLinkSpeed maps a Cisco IOS-XE Ethernet PortSpeed enum to the
-// netbox interface speed in kbps. It returns 0 for unknown speeds.
 func iosxePortSpeedToLinkSpeed(portSpeed string) objects.InterfaceSpeed {
 	switch portSpeed {
 	case "SPEED_10MB":

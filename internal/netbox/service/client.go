@@ -12,14 +12,12 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
-// NetboxClient is a service used for communicating with the Netbox API.
-// It is created via constructor func newNetboxAPI().
 type NetboxClient struct {
 	Logger     *logger.Logger
 	HTTPClient *http.Client
 	BaseURL    string
 	APIToken   string
-	Timeout    int // in seconds
+	Timeout    int
 	MaxRetires int
 	DryRun     bool
 
@@ -29,13 +27,11 @@ type NetboxClient struct {
 
 const dryRunFakeIDStart = 100_000_000
 
-// APIResponse is a struct that represents a response from the Netbox API.
 type APIResponse struct {
 	StatusCode int
 	Body       []byte
 }
 
-// Constructor function for creating a new netBoxAPI instance.
 func NewNetboxClient(
 	logger *logger.Logger,
 	baseURL string,
@@ -84,7 +80,6 @@ func (api *NetboxClient) doRequest(
 		return nil, err
 	}
 
-	// We add necessary headers to the request
 	req.Header.Add("Authorization", "Token "+api.APIToken)
 	req.Header.Add("Content-Type", "application/json")
 

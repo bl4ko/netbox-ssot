@@ -84,12 +84,10 @@ func TestNewNetBoxAPI(t *testing.T) {
 				t.Errorf("NewNetboxClient() error = %v", err)
 				return
 			}
-			// Check non-pointer fields for simplicity or use an interface to mock clients
 			if got.BaseURL != tt.want.BaseURL || got.APIToken != tt.want.APIToken ||
 				got.Timeout != tt.want.Timeout {
 				t.Errorf("NewNetboxClient() got = %v, want %v", got, tt.want)
 			}
-			// Optionally check if HTTPClient is not nil to confirm it's initialized
 			if got.HTTPClient == nil {
 				t.Errorf("HTTPClient was not initialized")
 			}
@@ -140,7 +138,7 @@ func TestNetboxAPI_doRequest(t *testing.T) {
 			name:         "Test Invalid Request",
 			netboxClient: MockNetboxClient,
 			args: args{
-				method: "\n", // Invalid method
+				method: "\n",
 				path:   "/api/status",
 				body:   nil,
 			},

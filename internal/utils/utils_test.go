@@ -359,7 +359,7 @@ func TestExtractFunctionName(t *testing.T) {
 			args: args{
 				i: "not a function",
 			},
-			want:        "", // Irrelevant for a panic scenario
+			want:        "",
 			shouldPanic: true,
 		},
 	}

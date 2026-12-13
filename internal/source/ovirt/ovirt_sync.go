@@ -14,11 +14,6 @@ import (
 	devices "github.com/src-doo/go-devicetype-library/pkg"
 )
 
-// Syncs networks received from oVirt API to the netbox.
-// Networks are grouped by datacenter; each datacenter name is used as the default
-// VLAN Group when no explicit vlanGroupRelations match is found. This ensures
-// networks with identical names or VIDs across different datacenters are correctly
-// scoped without polluting their names.
 func (o *OVirtSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 	for dcID, networkData := range o.Networks {
 		dc, ok := o.DataCenters[dcID]
@@ -35,7 +30,6 @@ func (o *OVirtSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 				return fmt.Errorf("network %v has no name", network)
 			}
 			description, _ := network.Description()
-			// TODO: handle other networks
 			if networkVlan, exists := network.Vlan(); exists {
 				vlanSite, err := common.MatchVlanToSite(
 					o.Ctx,
@@ -46,7 +40,6 @@ func (o *OVirtSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 				if err != nil {
 					return fmt.Errorf("match vlan to site: %s", err)
 				}
-				// Use datacenter name as default VLAN group when no explicit relation matches.
 				vlanGroup, err := common.MatchVlanToGroup(
 					o.Ctx,
 					nbi,
@@ -142,7 +135,6 @@ func (o *OVirtSource) syncClusters(nbi *inventory.NetboxInventory) error {
 	if err != nil {
 		return fmt.Errorf("failed to add oVirt cluster type: %v", err)
 	}
-	// Then sync oVirt Clusters as NetBoxClusters
 	for _, cluster := range o.Clusters {
 		clusterName, exists := cluster.Name()
 		if !exists {
@@ -217,8 +209,6 @@ func (o *OVirtSource) syncClusters(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// syncHosts synces collected hosts from ovirt api to netbox inventory
-// as devices.
 func (o *OVirtSource) syncHosts(nbi *inventory.NetboxInventory) error {
 	for hostID, host := range o.Hosts {
 		hostStruct, err := extractHostData(o, nbi, host, hostID)
@@ -231,7 +221,6 @@ func (o *OVirtSource) syncHosts(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("failed to add oVirt host %+v with error: %v", hostStruct, err)
 		}
 
-		// We also need to sync nics separately, because nic is a separate object in netbox
 		err = o.syncHostNics(nbi, host, nbHost)
 		if err != nil {
 			return fmt.Errorf("failed to sync oVirt host %s nics with error: %v", nbHost.Name, err)
@@ -240,8 +229,6 @@ func (o *OVirtSource) syncHosts(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// extractHostData is a helper function for syncHosts that extracts host
-// data and returns it as an *objects.Device.
 func extractHostData(
 	o *OVirtSource,
 	nbi *inventory.NetboxInventory,
@@ -268,7 +255,6 @@ func extractHostData(
 		return nil, fmt.Errorf("hostTenant: %s", err)
 	}
 
-	// Extract host hardware information if possible, if not use generic values
 	var hostSerialNumber, hostUUID string
 	hostManufacturerName := constants.DefaultManufacturer
 	hostModel := constants.DefaultModel
@@ -346,7 +332,6 @@ func extractHostData(
 				osVersion = fmt.Sprintf("%d", osMajorVersion)
 			}
 		}
-		// We extract architecture from reported_kernel_cmdline
 		if reportedKernelCmdline, exists := os.ReportedKernelCmdline(); exists {
 			cpuArch = utils.ExtractCPUArch(reportedKernelCmdline)
 			if bitArch, ok := constants.Arch2Bit[cpuArch]; ok {
@@ -384,10 +369,8 @@ func extractHostData(
 	}
 
 	mem, _ := host.Memory()
-	mem /= (constants.KiB * constants.KiB * constants.KiB) // Value is in Bytes, we convert to GB
+	mem /= (constants.KiB * constants.KiB * constants.KiB)
 
-	// Match host to a role. First test if user provided relations, if not
-	// use default server role.
 	var hostRole *objects.DeviceRole
 	if len(o.SourceConfig.HostRoleRelations) > 0 {
 		hostRole, err = common.MatchHostToRole(
@@ -431,7 +414,6 @@ func extractHostData(
 	}, nil
 }
 
-// networkDataForClusterID resolves the NetworkData and datacenter name for a given cluster ID.
 func (o *OVirtSource) networkDataForClusterID(clusterID string) (*NetworkData, string) {
 	c, ok := o.Clusters[clusterID]
 	if !ok {
@@ -452,28 +434,19 @@ func (o *OVirtSource) networkDataForClusterID(clusterID string) (*NetworkData, s
 	return o.Networks[dcID], dcName
 }
 
-// syncHostNics syncs collected host nics from ovirt api to netbox inventory.
 func (o *OVirtSource) syncHostNics(
 	nbi *inventory.NetboxInventory,
 	ovirtHost *ovirtsdk4.Host,
 	nbHost *objects.Device,
 ) error {
 	if nics, exists := ovirtHost.Nics(); exists {
-		// masterId: [slaveId1, slaveId2, ...]
 		masterID2slaveIDs := make(map[string][]string)
-		// parentId: [childId, ... ]
 		parentID2childID := make(map[string][]string)
-		// set of all nic ids that have already been processed
 		processedNicsIDs := make(map[string]bool)
-		// nicName -> nicID
 		nicName2nicID := map[string]string{}
-		// nicID -> netbox nic
-		nicID2nbNic := map[string]*objects.Interface{} // nicId: nic
-		// nic ID -> [ipv4Address/mask, ...]
+		nicID2nbNic := map[string]*objects.Interface{}
 		nicID2IPv4 := map[string]string{}
-		// nic ID -> [ipv6Address/mask, ...]
 		nicID2IPv6 := map[string]string{}
-		// nic ID -> MAC address
 		nicID2MAC := map[string]string{}
 
 		var hostIP string
@@ -481,7 +454,6 @@ func (o *OVirtSource) syncHostNics(
 			hostIP = utils.Lookup(hostAddress)
 		}
 
-		// Resolve the network data and datacenter name for this host.
 		var hostNetworks *NetworkData
 		var hostDCName string
 		if cluster, ok := ovirtHost.Cluster(); ok {
@@ -493,8 +465,6 @@ func (o *OVirtSource) syncHostNics(
 			o.Logger.Warningf(o.Ctx, "could not resolve datacenter for host %s, skipping NIC VLAN lookup", nbHost.Name)
 		}
 
-		// Firstly we loop through all the host's nics and collect
-		// all the relevant information from ovirt API.
 		err := o.collectHostNicsData(
 			nbHost,
 			nbi,
@@ -514,8 +484,6 @@ func (o *OVirtSource) syncHostNics(
 			return fmt.Errorf("collect host nics data: %s", err)
 		}
 
-		// Secondly we loop to add relations between interfaces
-		// (e.g. [eno1, eno2] -> bond1).
 		err = o.matchHostMasterAndSlaveNics(
 			nbi,
 			masterID2slaveIDs,
@@ -527,8 +495,6 @@ func (o *OVirtSource) syncHostNics(
 			return fmt.Errorf("match host master and slave nics: %s", err)
 		}
 
-		// Thirdly we connect children nics with parents
-		// (e.g. [bond1.605, bond1.604, bond1.603] -> bond1).
 		err = o.matchHostParentAndChildNics(
 			nbi,
 			parentID2childID,
@@ -541,8 +507,6 @@ func (o *OVirtSource) syncHostNics(
 			return fmt.Errorf("match host parent and child nics: %s", err)
 		}
 
-		// Fourthly we check if there were any nics that were not processed.
-		// This is needed because some nics might not have any relations.
 		for nicID := range processedNicsIDs {
 			nbNic, err := nbi.AddInterface(o.Ctx, nicID2nbNic[nicID])
 			if err != nil {
@@ -569,7 +533,6 @@ func (o *OVirtSource) syncHostNics(
 			nicID2nbNic[nicID] = nbNic
 		}
 
-		// Fifth loop we add ip addresses to interfaces
 		for nicID, ipv4 := range nicID2IPv4 {
 			nbNic := nicID2nbNic[nicID]
 			address := strings.Split(ipv4, "/")[0]
@@ -578,7 +541,6 @@ func (o *OVirtSource) syncHostNics(
 				o.SourceConfig.PermittedSubnets,
 				o.SourceConfig.IgnoredSubnets,
 			) {
-				// VRF
 				ipVRF, err := common.MatchIPToVRF(o.Ctx, nbi, address, o.SourceConfig.IPVrfRelations)
 				if err != nil {
 					o.Logger.Warningf(o.Ctx, "match ip to vrf for %s: %s", address, err)
@@ -591,7 +553,7 @@ func (o *OVirtSource) syncHostNics(
 						},
 					},
 					Address:            ipv4,
-					Status:             &objects.IPAddressStatusActive, // TODO
+					Status:             &objects.IPAddressStatusActive,
 					DNSName:            utils.ReverseLookup(address),
 					AssignedObjectType: constants.ContentTypeDcimInterface,
 					AssignedObjectID:   nbNic.ID,
@@ -616,7 +578,6 @@ func (o *OVirtSource) syncHostNics(
 					}
 				}
 
-				// Also create prefix if it doesn't exist yet
 				prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(nbIPAddress.Address)
 				if err != nil {
 					o.Logger.Warningf(o.Ctx, "error extracting prefix from IP address: %s", err)
@@ -639,7 +600,6 @@ func (o *OVirtSource) syncHostNics(
 				o.SourceConfig.PermittedSubnets,
 				o.SourceConfig.IgnoredSubnets,
 			) {
-				// VRF
 				ipVRF, err := common.MatchIPToVRF(o.Ctx, nbi, address, o.SourceConfig.IPVrfRelations)
 				if err != nil {
 					o.Logger.Warningf(o.Ctx, "match ip to vrf for %s: %s", address, err)
@@ -652,7 +612,7 @@ func (o *OVirtSource) syncHostNics(
 						},
 					},
 					Address:            ipv6,
-					Status:             &objects.IPAddressStatusActive, // TODO
+					Status:             &objects.IPAddressStatusActive,
 					DNSName:            utils.ReverseLookup(address),
 					AssignedObjectType: constants.ContentTypeDcimInterface,
 					AssignedObjectID:   nbNic.ID,
@@ -663,7 +623,6 @@ func (o *OVirtSource) syncHostNics(
 					return fmt.Errorf("add ipv6 address %+v: %s", ipAddressStruct, err)
 				}
 
-				// Also create prefix if it doesn't exist yet
 				prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(nbIPAddress.Address)
 				if err != nil {
 					o.Logger.Warningf(o.Ctx, "error extracting prefix from IP address: %s", err)
@@ -857,7 +816,6 @@ func (o *OVirtSource) collectHostNicsData(
 			continue
 		}
 		nicName2nicID[nicName] = nicID
-		// Filter out interfaces with user provided filter
 		if utils.FilterInterfaceName(nicName, o.SourceConfig.InterfaceFilter) {
 			o.Logger.Debugf(
 				o.Ctx,
@@ -868,7 +826,6 @@ func (o *OVirtSource) collectHostNicsData(
 			continue
 		}
 
-		// var nicType *objects.InterfaceType
 		nicSpeedBips, exists := nic.Speed()
 		if !exists {
 			o.Logger.Debugf(o.Ctx, "speed for oVirt nic with id %s is empty", nicID)
@@ -893,18 +850,15 @@ func (o *OVirtSource) collectHostNicsData(
 			}
 		}
 
-		// Determine nic type (virtual, physical, bond...)
 		var nicType *objects.InterfaceType
 		nicBaseInterface, exists := nic.BaseInterface()
 		if exists {
-			// This interface is a vlan bond. We treat is as a virtual interface
 			nicType = &objects.VirtualInterfaceType
 			parentID2childID[nicBaseInterface] = append(parentID2childID[nicBaseInterface], nicID)
 		}
 
 		nicBonding, exists := nic.Bonding()
 		if exists {
-			// Bond interface, we give it a type of LAG
 			nicType = &objects.LAGInterfaceType
 			slaves, exists := nicBonding.Slaves()
 			if exists {
@@ -915,7 +869,6 @@ func (o *OVirtSource) collectHostNicsData(
 		}
 
 		if nicType == nil {
-			// This is a physical interface.
 			nicType = objects.IfaceSpeed2IfaceType[objects.InterfaceSpeed(nicSpeedKbps)]
 			if nicType == nil {
 				nicType = &objects.OtherInterfaceType
@@ -928,7 +881,6 @@ func (o *OVirtSource) collectHostNicsData(
 			vlanID, exists := vlan.Id()
 			if exists {
 				vlanName := networks.Vid2Name[int(vlanID)]
-				// Get vlanSite from relation
 				vlanSite, err := common.MatchVlanToSite(
 					o.Ctx,
 					nbi,
@@ -938,7 +890,6 @@ func (o *OVirtSource) collectHostNicsData(
 				if err != nil {
 					return fmt.Errorf("match vlan to site: %s", err)
 				}
-				// Get vlanGroup from relation
 				vlanGroup, err := common.MatchVlanToGroup(
 					o.Ctx,
 					nbi,
@@ -951,7 +902,6 @@ func (o *OVirtSource) collectHostNicsData(
 				if err != nil {
 					return err
 				}
-				// Get vlan from inventory
 				nicVlan, _ = nbi.GetVlan(vlanGroup.ID, int(vlanID))
 			}
 		}
@@ -990,7 +940,6 @@ func (o *OVirtSource) collectHostNicsData(
 		}
 
 		var err error
-		// Extract ip info
 		if nicIPv4, exists := nic.Ip(); exists {
 			if nicAddress, exists := nicIPv4.Address(); exists {
 				mask := 32
@@ -1028,7 +977,6 @@ func (o *OVirtSource) collectHostNicsData(
 	return nil
 }
 
-// syncVMs synces ovirt vms into netbox inventory.
 func (o *OVirtSource) syncVMs(nbi *inventory.NetboxInventory) error {
 	const maxGoroutines = 50
 	guard := make(chan struct{}, maxGoroutines)
@@ -1036,12 +984,12 @@ func (o *OVirtSource) syncVMs(nbi *inventory.NetboxInventory) error {
 	var wg sync.WaitGroup
 
 	for vmID, ovirtVM := range o.Vms {
-		guard <- struct{}{} // Block if maxGoroutines are running
+		guard <- struct{}{}
 		wg.Add(1)
 
 		go func(vmID string, ovirtVM *ovirtsdk4.Vm) {
 			defer wg.Done()
-			defer func() { <-guard }() // Release one spot in the semaphore
+			defer func() { <-guard }()
 
 			if err := o.syncVM(nbi, vmID, ovirtVM); err != nil {
 				errChan <- err
@@ -1062,7 +1010,6 @@ func (o *OVirtSource) syncVMs(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// syncVM synces a single ovirt vm into netbox inventory.
 func (o *OVirtSource) syncVM(
 	nbi *inventory.NetboxInventory,
 	vmID string,
@@ -1108,7 +1055,6 @@ func (o *OVirtSource) syncVMDisks(
 	return nil
 }
 
-//
 //nolint:gocyclo
 func (o *OVirtSource) extractVMData(
 	nbi *inventory.NetboxInventory,
@@ -1116,7 +1062,6 @@ func (o *OVirtSource) extractVMData(
 	vm *ovirtsdk4.Vm,
 ) (*objects.VM, []*objects.VirtualDisk, error) {
 	var err error
-	// VM name, which is used as unique identifier for VMs in Netbox
 	vmName, exists := vm.Name()
 	if !exists {
 		o.Logger.Warning(
@@ -1127,7 +1072,6 @@ func (o *OVirtSource) extractVMData(
 		)
 	}
 
-	// VM's Cluster
 	var vmCluster *objects.Cluster
 	cluster, exists := vm.Cluster()
 	if exists {
@@ -1136,7 +1080,6 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	// Get VM's site,tenant and platform from cluster
 	var vmTenantGroup *objects.TenantGroup
 	var vmTenant *objects.Tenant
 	var vmSite *objects.Site
@@ -1148,7 +1091,6 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	// VM's Status
 	var vmStatus *objects.VMStatus
 	status, exists := vm.Status()
 	if exists {
@@ -1160,12 +1102,10 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	// VM's Host Device (server)
 	var vmHostDevice *objects.Device
 	if host, exists := vm.Host(); exists {
 		if oHost, ok := o.Hosts[host.MustId()]; ok {
 			if oHostName, ok := oHost.Name(); ok {
-				// If vmSite is not set from cluster, derive it from the host
 				if vmSite == nil {
 					vmSite, err = common.MatchHostToSite(o.Ctx, nbi, oHostName, o.SourceConfig.HostSiteRelations)
 					if err != nil {
@@ -1179,7 +1119,6 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	// vmVCPUs
 	var vmVCPUs float32
 	if cpuData, exists := vm.Cpu(); exists {
 		if cpuTopology, exists := cpuData.Topology(); exists {
@@ -1192,13 +1131,11 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	// Memory
 	var vmMemorySizeBytes int64
 	if memory, exists := vm.Memory(); exists {
 		vmMemorySizeBytes = memory
 	}
 
-	// Disks
 	vmDisks := []*objects.VirtualDisk{}
 	if diskAttachment, exists := vm.DiskAttachments(); exists {
 		for _, diskAttachment := range diskAttachment.Slice() {
@@ -1219,13 +1156,11 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	// VM's comments
 	var vmComments string
 	if comments, exists := vm.Comment(); exists {
 		vmComments = comments
 	}
 
-	// VM's Platform
 	var vmPlatform *objects.Platform
 	vmOsType := constants.DefaultOSName
 	vmCPUArch := constants.DefaultCPUArch
@@ -1308,14 +1243,10 @@ func (o *OVirtSource) extractVMData(
 		Platform:    vmPlatform,
 		Comments:    vmComments,
 		VCPUs:       vmVCPUs,
-		Memory:      int(vmMemorySizeBytes) / constants.MB, // MBs (default in netbox)
+		Memory:      int(vmMemorySizeBytes) / constants.MB,
 	}, vmDisks, nil
 }
 
-// syncVMInterfaces is a helper function for syncVMS. It syncs all interfaces from a VM to netbox.
-// Guest-agent reported devices are matched to oVirt NICs by MAC address so a single netbox
-// interface is created per NIC (named after the guest interface, carrying the NIC's VLAN data).
-// NICs not reported by the guest agent are created with their oVirt name.
 func (o *OVirtSource) syncVMInterfaces(
 	nbi *inventory.NetboxInventory,
 	ovirtVM *ovirtsdk4.Vm,
@@ -1337,7 +1268,6 @@ func (o *OVirtSource) syncVMInterfaces(
 		for _, reportedDevice := range reportedDevices.Slice() {
 			if reportedDeviceType, exist := reportedDevice.Type(); exist {
 				if reportedDeviceType == "network" {
-					// We add interface to the list
 					var vmInterface *objects.VMInterface
 					var err error
 					vmInterfaceMac := ""
@@ -1366,7 +1296,7 @@ func (o *OVirtSource) syncVMInterfaces(
 							},
 							VM:      netboxVM,
 							Name:    reportedDeviceName,
-							Enabled: true, // TODO
+							Enabled: true,
 						}
 						if nicData, ok := mac2NicData[vmInterfaceMac]; ok {
 							processedNics[nicData] = true
@@ -1412,8 +1342,6 @@ func (o *OVirtSource) syncVMInterfaces(
 		}
 	}
 
-	// Create interfaces for NICs that weren't matched to any guest-agent reported
-	// device (e.g. guest agent not installed).
 	for _, nicData := range nicsData {
 		if processedNics[nicData] {
 			continue
@@ -1425,8 +1353,6 @@ func (o *OVirtSource) syncVMInterfaces(
 	return nil
 }
 
-// processVMInterfaceIPs is a helper function for syncVMInterfaces,
-// that processes IPs of VM interfaces.
 func (o *OVirtSource) processVMInterfaceIPs(
 	nbi *inventory.NetboxInventory,
 	reportedDevice *ovirtsdk4.ReportedDevice,
@@ -1437,10 +1363,8 @@ func (o *OVirtSource) processVMInterfaceIPs(
 		for _, ip := range reportedDeviceIps.Slice() {
 			if ipAddress, exists := ip.Address(); exists {
 				if ipVersion, exists := ip.Version(); exists {
-					// Try to do reverse lookup of IP to get DNS name
 					hostname := utils.ReverseLookup(ipAddress)
 
-					// Set default mask
 					var ipMask string
 					if netMask, exists := ip.Netmask(); exists {
 						ipMask = fmt.Sprintf("/%s", netMask)
@@ -1466,7 +1390,6 @@ func (o *OVirtSource) processVMInterfaceIPs(
 						o.SourceConfig.PermittedSubnets,
 						o.SourceConfig.IgnoredSubnets,
 					) {
-						// VRF
 						ipVRF, err := common.MatchIPToVRF(o.Ctx, nbi, ipAddress, o.SourceConfig.IPVrfRelations)
 						if err != nil {
 							o.Logger.Warningf(o.Ctx, "match ip to vrf for %s: %s", ipAddress, err)
@@ -1502,7 +1425,6 @@ func (o *OVirtSource) processVMInterfaceIPs(
 							continue
 						}
 
-						// Check if ip is primary
 						if ipVersion == "v4" {
 							vmIP := utils.Lookup(netboxVM.Name)
 							if vmIP != "" && vmIP == ipAddress ||
@@ -1542,25 +1464,19 @@ func (o *OVirtSource) processVMInterfaceIPs(
 	}
 }
 
-// vmNicData holds data collected from an oVirt VM NIC. It is used to enrich
-// guest-agent reported interfaces (matched by MAC address) or to create the
-// interface directly when the guest agent doesn't report it.
 type vmNicData struct {
 	name        string
 	id          string
 	description string
-	mac         string // uppercase
+	mac         string
 	mode        *objects.VMInterfaceMode
 	vlans       []*objects.Vlan
 }
 
-// collectVMNicData collects interface data (name, MAC, VLANs, ...) from the
-// VM's oVirt NICs without creating netbox objects.
 func (o *OVirtSource) collectVMNicData(
 	nbi *inventory.NetboxInventory,
 	ovirtVM *ovirtsdk4.Vm,
 ) ([]*vmNicData, error) {
-	// Resolve the network data and datacenter name for this VM.
 	var vmNetworks *NetworkData
 	var vmDCName string
 	if cluster, ok := ovirtVM.Cluster(); ok {
@@ -1681,7 +1597,6 @@ func (o *OVirtSource) collectVMNicData(
 	return nicsData, nil
 }
 
-// addVMNicInterface creates a netbox interface (with MAC address) from oVirt NIC data.
 func (o *OVirtSource) addVMNicInterface(
 	nbi *inventory.NetboxInventory,
 	netboxVM *objects.VM,

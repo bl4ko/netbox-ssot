@@ -63,9 +63,6 @@ var MockExistingSites = map[string]*objects.Site{
 	},
 }
 
-// MockExistingPrefixes simulates prefixes fetched from the NetBox API.
-// The "10.0.0.0/24" prefix has an object-type custom field (site_ref)
-// returned as a nested object — this is the read format from the API.
 var MockExistingPrefixes = map[string]map[int]*objects.Prefix{
 	"10.0.0.0/24": {
 		0: {

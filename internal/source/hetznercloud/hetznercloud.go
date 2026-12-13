@@ -12,19 +12,16 @@ import (
 	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 )
 
-// Source implements the common.Source interface for Hetzner Cloud.
 type Source struct {
 	common.Config
 
-	// Hetzner Cloud API data initialized in init functions.
 	Locations   []*hcloud.Location
 	Servers     []*hcloud.Server
 	Networks    []*hcloud.Network
 	FloatingIPs []*hcloud.FloatingIP
 	PrimaryIPs  []*hcloud.PrimaryIP
 
-	// Netbox related data for easier access.
-	NetboxSites map[string]*objects.Site // Location City -> Netbox Site
+	NetboxSites map[string]*objects.Site
 }
 
 func (hcs *Source) Init() error {

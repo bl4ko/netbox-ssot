@@ -55,7 +55,6 @@ func (ps *ProxmoxSource) initNodes(ctx context.Context, c *proxmox.Client) error
 	return nil
 }
 
-// Helper function for initNodes. It collects all nodeNetwork for given node.
 func (ps *ProxmoxSource) initNodeNetworks(ctx context.Context, node *proxmox.Node) error {
 	nodeNetworks, err := node.Networks(ctx)
 	if err != nil {
@@ -72,15 +71,12 @@ func (ps *ProxmoxSource) initNodeNetworks(ctx context.Context, node *proxmox.Nod
 	return nil
 }
 
-// Helper function for initNodes. It collects all vms for given node.
 func (ps *ProxmoxSource) initNodeVMs(ctx context.Context, node *proxmox.Node) error {
-	// Fetch VMs list
 	vms, err := node.VirtualMachines(ctx)
 	if err != nil {
 		return err
 	}
 
-	// Fetch VM config for each VM
 	ps.Vms[node.Name] = make([]*proxmox.VirtualMachine, 0, len(vms))
 	for _, vm := range vms {
 		vmconfig, err := node.VirtualMachine(ctx, int(vm.VMID)) //nolint:gosec // VMID fits in int
@@ -88,13 +84,10 @@ func (ps *ProxmoxSource) initNodeVMs(ctx context.Context, node *proxmox.Node) er
 			return fmt.Errorf("init nodeVms: %s", err)
 		}
 
-		// Load VM disks
 		vmconfig.VirtualMachineConfig.MergeDisks()
 
-		// Store VM info in our list
 		ps.Vms[node.Name] = append(ps.Vms[node.Name], vmconfig)
 
-		// Load VM interfaces
 		ifaces, _ := vm.AgentGetNetworkIFaces(ctx)
 		ps.VMIfaces[vm.Name] = make([]*proxmox.AgentNetworkIface, 0, len(ifaces))
 		ps.VMIfaces[vm.Name] = append(ps.VMIfaces[vm.Name], ifaces...)
@@ -102,7 +95,6 @@ func (ps *ProxmoxSource) initNodeVMs(ctx context.Context, node *proxmox.Node) er
 	return nil
 }
 
-// Helper function for initNodes. It collects all containers for given node.
 func (ps *ProxmoxSource) initContainers(ctx context.Context, node *proxmox.Node) error {
 	containers, err := node.Containers(ctx)
 	if err != nil {

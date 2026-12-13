@@ -22,8 +22,6 @@ type FMCClient struct {
 	Ctx            context.Context
 }
 
-// NewFMCClient creates a new FMC client with the given parameters.
-// It authenticates to the FMC API and stores the access and refresh tokens.
 func NewFMCClient(
 	context context.Context,
 	username string,

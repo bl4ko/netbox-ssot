@@ -25,6 +25,7 @@ Currently, the supported external data sources types are:
 - [`fmc`](https://www.cisco.com/site/us/en/products/security/firewalls/firewall-management-center/index.html)
 - [`ios-xe`](https://www.cisco.com/c/en/us/products/ios-nx-os-software/ios-xe/index.html)
   - All devices with ios-xe supporting netconf
+  - Devices that only offer `ssh-rsa` need a mounted `/home/netbox/.ssh/config` with a per-host `HostKeyAlgorithms +ssh-rsa` block ([ADR 7](docs/adr/0007-legacy-ssh-for-ios-xe.md))
 - [`f5`](https://www.f5.com/products/big-ip)
   - F5 BIG-IP LTM virtual servers (VIPs) via iControl REST API
 - [`hetznercloud`](https://www.hetzner.com/cloud/)

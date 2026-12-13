@@ -14,7 +14,6 @@ import (
 	dnac "github.com/cisco-en-programmability/dnacenter-go-sdk/v8/sdk"
 )
 
-// Syncs dnac sites to netbox inventory.
 func (ds *DnacSource) syncSites(nbi *inventory.NetboxInventory) error {
 	for _, site := range ds.Sites {
 		dnacSite := &objects.Site{
@@ -49,7 +48,6 @@ func (ds *DnacSource) syncSites(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// Syncs dnac vlans to netbox inventory.
 func (ds *DnacSource) syncVlans(nbi *inventory.NetboxInventory) error {
 	for vid, vlan := range ds.Vlans {
 		vlanSite, err := common.MatchVlanToSite(
@@ -101,9 +99,7 @@ func (ds *DnacSource) syncVlans(nbi *inventory.NetboxInventory) error {
 		}
 
 		if vlan.Prefix != "" && vlan.NetworkAddress != "" {
-			// Create prefix for this vlan
 			prefix := fmt.Sprintf("%s/%s", vlan.NetworkAddress, vlan.Prefix)
-			// VRF
 			prefixVRF, err := common.MatchIPToVRF(ds.Ctx, nbi, vlan.NetworkAddress, ds.SourceConfig.IPVrfRelations)
 			if err != nil {
 				ds.Logger.Warningf(ds.Ctx, "match ip to vrf for %s: %s", vlan.NetworkAddress, err)
@@ -136,12 +132,12 @@ func (ds *DnacSource) syncDevices(nbi *inventory.NetboxInventory) error {
 	var wg sync.WaitGroup
 
 	for deviceID, device := range ds.Devices {
-		guard <- struct{}{} // Block if maxGoroutines are running
+		guard <- struct{}{}
 		wg.Add(1)
 
 		go func(deviceID string, device dnac.ResponseDevicesGetDeviceListResponse) {
 			defer wg.Done()
-			defer func() { <-guard }() // Release one spot in the semaphore
+			defer func() { <-guard }()
 
 			err := ds.syncDevice(nbi, deviceID, device)
 			if err != nil {
@@ -185,7 +181,6 @@ func (ds *DnacSource) syncDevice(
 		return fmt.Errorf("failed creating device: %s", err)
 	}
 
-	// Match device to a role.
 	var deviceRole *objects.DeviceRole
 	if len(ds.SourceConfig.HostRoleRelations) > 0 {
 		deviceRole, err = common.MatchHostToRole(
@@ -212,7 +207,7 @@ func (ds *DnacSource) syncDevice(
 
 	platformName := device.SoftwareType
 	if platformName == "" {
-		platformName = device.PlatformID // Fallback name
+		platformName = device.PlatformID
 	} else {
 		platformName = strings.Trim(fmt.Sprintf("%s %s", device.SoftwareType, device.SoftwareVersion), " ")
 	}
@@ -409,7 +404,7 @@ func (ds *DnacSource) syncDeviceInterface(
 		Type:         ifaceType,
 		Mode:         ifaceMode,
 		UntaggedVlan: ifaceAccessVlan,
-		TaggedVlans:  nil, // placeholder for tagged VLANs
+		TaggedVlans:  nil,
 	})
 	if err != nil {
 		return fmt.Errorf("add device interface: %s", err)
@@ -560,7 +555,6 @@ func (ds *DnacSource) addIPAddressToInterface(
 		defaultMask = maskBits
 	}
 
-	// VRF
 	ipVRF, err := common.MatchIPToVRF(ds.Ctx, nbi, ifaceDetails.IPv4Address, ds.SourceConfig.IPVrfRelations)
 	if err != nil {
 		ds.Logger.Warningf(ds.Ctx, "match ip to vrf for %s: %s", ifaceDetails.IPv4Address, err)
@@ -586,7 +580,6 @@ func (ds *DnacSource) addIPAddressToInterface(
 		return fmt.Errorf("adding IP address: %s", err)
 	}
 
-	// Optionally, add the prefix to NetBox
 	prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(nbIPAddress.Address)
 	if err != nil {
 		ds.Logger.Warningf(ds.Ctx, "failed extracting prefix from IPAddress: %s", err)
@@ -604,7 +597,6 @@ func (ds *DnacSource) addIPAddressToInterface(
 		}
 	}
 
-	// Set the interface as the primary IPv4 if it matches the device's management IP
 	dnacDevice := ds.Devices[ifaceDetails.DeviceID]
 	deviceManagementIP := dnacDevice.ManagementIPAddress
 	if deviceManagementIP == ifaceDetails.IPv4Address {
@@ -617,7 +609,6 @@ func (ds *DnacSource) addIPAddressToInterface(
 }
 
 func (ds *DnacSource) syncWirelessLANs(nbi *inventory.NetboxInventory) error {
-	// First we sync wirelessLANGroups
 	for wlanName, wlanSecDetails := range ds.SSID2SecurityDetails {
 		wlanWirelessProfile := ds.SSID2WirelessProfileDetails[wlanName]
 		wlanGroupName := ds.SSID2WlanGroupName[wlanName]
@@ -705,10 +696,6 @@ func (ds *DnacSource) syncWirelessLANs(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// Fallback mechanism of assigning management IPs to devices if these management
-// IPs are not assigned to any interface found in /interface endpoint.
-// These devices are usually APs, whose interfaces are not returned
-// by the /interface endpoint.
 func (ds *DnacSource) syncMissingDevicePrimaryIPs(nbi *inventory.NetboxInventory) error {
 	var syncErr error
 	ds.DeviceID2isMissingPrimaryIP.Range(func(key, value interface{}) bool {
@@ -733,7 +720,6 @@ func (ds *DnacSource) syncMissingDevicePrimaryIPs(nbi *inventory.NetboxInventory
 			nbDeviceAny, _ := ds.DeviceID2nbDevice.Load(dnacDeviceID)
 			nbDevice := nbDeviceAny.(*objects.Device) //nolint:forcetypeassert
 
-			// We create a management interface for a device
 			managementInterfaceStruct := &objects.Interface{
 				NetboxObject: objects.NetboxObject{
 					Tags:        ds.GetSourceTags(),
@@ -765,7 +751,6 @@ func (ds *DnacSource) syncMissingDevicePrimaryIPs(nbi *inventory.NetboxInventory
 				return false
 			}
 
-			// VRF
 			ipVRF, err := common.MatchIPToVRF(ds.Ctx, nbi, device.ManagementIPAddress, ds.SourceConfig.IPVrfRelations)
 			if err != nil {
 				ds.Logger.Warningf(ds.Ctx, "match ip to vrf for %s: %s", device.ManagementIPAddress, err)
