@@ -800,7 +800,10 @@ func mockEndpointHandler(getResp interface{}, createID int, patchResp interface{
 			if err := validateCustomFieldsPayload(body); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				errResp := map[string][]string{"custom_fields": {err.Error()}}
-				resp, _ := json.Marshal(errResp)
+				resp, err := json.Marshal(errResp)
+				if err != nil {
+					log.Printf("Error marshaling error response: %v", err)
+				}
 				_, _ = w.Write(resp)
 				return
 			}
@@ -819,7 +822,10 @@ func mockEndpointHandler(getResp interface{}, createID int, patchResp interface{
 			if err := validateCustomFieldsPayload(body); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				errResp := map[string][]string{"custom_fields": {err.Error()}}
-				resp, _ := json.Marshal(errResp)
+				resp, err := json.Marshal(errResp)
+				if err != nil {
+					log.Printf("Error marshaling error response: %v", err)
+				}
 				_, _ = w.Write(resp)
 				return
 			}
