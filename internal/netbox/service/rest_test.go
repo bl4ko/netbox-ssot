@@ -33,7 +33,6 @@ func TestGetAll(t *testing.T) {
 				api:         MockNetboxClient,
 				extraParams: "",
 			},
-			// See predefined values in api_test for mockserver
 			want: []objects.Tag{
 				{
 					ID:          0,
@@ -63,7 +62,6 @@ func TestGetAll(t *testing.T) {
 				t.Errorf("GetAll() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
-			// Parse the object
 			if !reflect.DeepEqual(response, tt.want) {
 				t.Errorf("GetAll() = %v, want %v", response, tt.want)
 			}
@@ -94,7 +92,6 @@ func TestPatch(t *testing.T) {
 					"description": "new description",
 				},
 			},
-			// See predefined values in api_test for mockserver
 			want:    &MockTagPatchResponse,
 			wantErr: false,
 		},
@@ -143,7 +140,6 @@ func TestCreate(t *testing.T) {
 				api:    MockNetboxClient,
 				object: &MockTagCreateResponse,
 			},
-			// See predefined values in api_test for mockserver
 			want:    &MockTagCreateResponse,
 			wantErr: false,
 		},
@@ -388,7 +384,6 @@ func TestBulkDeleteObjects(t *testing.T) {
 				idSet:      map[int]bool{0: true, 1: true},
 				api:        MockNetboxClient,
 			},
-			// See predefined values in api_test for mockserver
 			wantErr: false,
 		},
 	}

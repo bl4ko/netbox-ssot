@@ -1,6 +1,5 @@
 package client
 
-// DeviceInfo represents information about a FMC device.
 type DeviceInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -19,35 +18,30 @@ type DeviceInfo struct {
 	} `json:"metadata"`
 }
 
-// VlanInterface represents a VLAN interface.
 type VlanInterface struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	Name string `json:"name"`
 }
 
-// EtherChannelInterface represents a EtherChannel interface.
 type EtherChannelInterface struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	Name string `json:"name"`
 }
 
-// PhysicalInterface represents a physical interface.
 type PhysicalInterface struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	Name string `json:"name"`
 }
 
-// SubInterface represents a sub interface.
 type SubInterface struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	Name string `json:"name"`
 }
 
-// PaginationResponse represents the paging information in the API response.
 type PaginationResponse struct {
 	Offset int `json:"offset"`
 	Limit  int `json:"limit"`
@@ -55,26 +49,22 @@ type PaginationResponse struct {
 	Pages  int `json:"pages"`
 }
 
-// LinksResponse represents the links in the API response.
 type LinksResponse struct {
 	Self string `json:"self"`
 }
 
-// APIResponse represents the API response.
 type APIResponse[T any] struct {
 	Links  LinksResponse      `json:"links"`
 	Paging PaginationResponse `json:"paging"`
 	Items  []T                `json:"items"`
 }
 
-// Domain represents a domain in FMC.
 type Domain struct {
 	UUID string `json:"uuid"`
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
 
-// Device represents a device in FMC.
 type Device struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
@@ -92,7 +82,6 @@ type InterfaceIPv4 struct {
 	} `json:"dhcp"`
 }
 
-// PhysicalInterfaceInfo represents information about a physical interface.
 type PhysicalInterfaceInfo struct {
 	Type        string `json:"type"`
 	MTU         int    `json:"MTU"`
@@ -115,7 +104,6 @@ type PhysicalInterfaceInfo struct {
 	} `json:"ipv6"`
 }
 
-// VLANInterfaceInfo represents information about a VLAN interface.
 type VLANInterfaceInfo struct {
 	Type        string `json:"type"`
 	Mode        string `json:"mode"`
@@ -139,7 +127,6 @@ type VLANInterfaceInfo struct {
 	} `json:"ipv6"`
 }
 
-// EtherChannelInterfaceInfo represents information about a EtherChannel interface.
 type EtherChannelInterfaceInfo struct {
 	Type        string `json:"type"`
 	Mode        string `json:"mode"`

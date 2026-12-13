@@ -16,35 +16,29 @@ import (
 type ProxmoxSource struct {
 	common.Config
 
-	// Proxmox API data initialized in init functions
 	Cluster         *proxmox.Cluster
 	Nodes           []*proxmox.Node
-	NodeIfaces      map[string][]*proxmox.NodeNetwork        // NodeName -> NodeNetworks (interfaces)
-	Vms             map[string][]*proxmox.VirtualMachine     // NodeName -> VirtualMachines
-	VMIfaces        map[string][]*proxmox.AgentNetworkIface  // VMName -> NetworkDevices
-	Containers      map[string][]*proxmox.Container          // NodeName -> Contatiners
-	ContainerIfaces map[string][]*proxmox.ContainerInterface // ContainerName -> ContainerInterfaces
+	NodeIfaces      map[string][]*proxmox.NodeNetwork
+	Vms             map[string][]*proxmox.VirtualMachine
+	VMIfaces        map[string][]*proxmox.AgentNetworkIface
+	Containers      map[string][]*proxmox.Container
+	ContainerIfaces map[string][]*proxmox.ContainerInterface
 
-	// Netbox related data for easier access. Initialized in sync functions.
 	NetboxCluster *objects.Cluster
-	NetboxNodes   map[string]*objects.Device // NodeName -> netbox device
+	NetboxNodes   map[string]*objects.Device
 }
 
-// Function that collects all data from Proxmox API and stores it in ProxmoxSource struct.
 func (ps *ProxmoxSource) Init() error {
-	// Setup credentials for proxmox
 	credentials := proxmox.Credentials{
 		Username: ps.SourceConfig.Username,
 		Password: ps.SourceConfig.Password,
 	}
 
-	// Create http client depending on ssl configuration
 	HTTPClient, err := utils.NewHTTPClient(ps.SourceConfig.ValidateCert, ps.SourceConfig.CAFile)
 	if err != nil {
 		return fmt.Errorf("error creating new HTTP client: %s", err)
 	}
 
-	// Initialize proxmox client
 	client := proxmox.NewClient(fmt.Sprintf("%s://%s:%d/api2/json",
 		ps.SourceConfig.HTTPScheme, ps.SourceConfig.Hostname, ps.SourceConfig.Port),
 		proxmox.WithCredentials(&credentials),
@@ -76,7 +70,6 @@ func (ps *ProxmoxSource) Init() error {
 	return nil
 }
 
-// Function that syncs all collected data to Netbox inventory.
 func (ps *ProxmoxSource) Sync(nbi *inventory.NetboxInventory) error {
 	syncFunctions := []func(*inventory.NetboxInventory) error{
 		ps.syncCluster,

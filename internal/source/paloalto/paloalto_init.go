@@ -12,7 +12,6 @@ import (
 	"github.com/PaloAltoNetworks/pango/vsys"
 )
 
-// Init system info collects system info from paloalto.
 func (pas *PaloAltoSource) initSystemInfo(c *pango.Firewall) error {
 	pas.SystemInfo = c.SystemInfo
 	return nil
@@ -58,8 +57,6 @@ func (pas *PaloAltoSource) initVirtualRouters(c *pango.Firewall) error {
 	return nil
 }
 
-// initInterfaces collects all ethernet interfaces and subinterfaces
-// from paloalto API. It stores them as attribute of the paloalto source.
 func (pas *PaloAltoSource) initInterfaces(c *pango.Firewall) error {
 	ethInterfaces, err := c.Network.EthernetInterface.GetAll()
 	if err != nil {
@@ -82,11 +79,10 @@ func (pas *PaloAltoSource) initInterfaces(c *pango.Firewall) error {
 	return nil
 }
 
-// Structs to parse xml arp data response.
 type ArpData struct {
-	XMLName xml.Name  `xml:"response"`    // This ensures the root element is correctly recognized
-	Status  string    `xml:"status,attr"` // This captures the "status" attribute in the response tag
-	Result  ArpResult `xml:"result"`      // This nests the result struct under the result tag
+	XMLName xml.Name  `xml:"response"`
+	Status  string    `xml:"status,attr"`
+	Result  ArpResult `xml:"result"`
 }
 
 type ArpResult struct {
@@ -94,7 +90,7 @@ type ArpResult struct {
 	Total   int        `xml:"total"`
 	Timeout int        `xml:"timeout"`
 	DP      string     `xml:"dp"`
-	Entries []ArpEntry `xml:"entries>entry"` // Correct path to entry elements
+	Entries []ArpEntry `xml:"entries>entry"`
 }
 
 type ArpEntry struct {
@@ -106,8 +102,6 @@ type ArpEntry struct {
 	Port      string `xml:"port"`
 }
 
-// initArpData collects all arp entries from the paloalto source.
-// It stores them as attribute of the paloalto source.
 func (pas *PaloAltoSource) initArpData(c *pango.Firewall) error {
 	if pas.SourceConfig.CollectArpData {
 		var arpData ArpData

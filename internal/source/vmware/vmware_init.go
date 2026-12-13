@@ -10,7 +10,6 @@ import (
 	"github.com/vmware/govmomi/vim25/types"
 )
 
-// In vsphere we get vlans from DistributedVirtualPortgroups.
 func (vc *VmwareSource) initNetworks(ctx context.Context, containerView *view.ContainerView) error {
 	var dvpgs []mo.DistributedVirtualPortgroup
 	err := containerView.Retrieve(
@@ -170,8 +169,6 @@ func (vc *VmwareSource) initHosts(ctx context.Context, containerView *view.Conta
 		vc.Networks.HostProxySwitches[host.Name] = make(map[string]*HostProxySwitchData)
 
 		if host.Config != nil && host.Config.Network != nil {
-			// Add network data which is received from hosts
-			// Iterate over hosts virtual switches, needed to enrich data on physical interfaces
 			if host.Config.Network.Vswitch != nil {
 				for _, vswitch := range host.Config.Network.Vswitch {
 					if vswitch.Name != "" {
@@ -182,8 +179,6 @@ func (vc *VmwareSource) initHosts(ctx context.Context, containerView *view.Conta
 					}
 				}
 			}
-			// Iterate over hosts proxy switches, needed to enrich data on physical interfaces
-			// Also stores mtu data which is used for VM interfaces
 			if host.Config.Network.ProxySwitch != nil {
 				for _, pswitch := range host.Config.Network.ProxySwitch {
 					if pswitch.DvsUuid != "" {
@@ -195,7 +190,6 @@ func (vc *VmwareSource) initHosts(ctx context.Context, containerView *view.Conta
 					}
 				}
 			}
-			// Iterate over hosts port groups, needed to enrich data on physical interfaces
 			if host.Config.Network.Portgroup != nil {
 				for _, pgroup := range host.Config.Network.Portgroup {
 					if pgroup.Spec.Name != "" {

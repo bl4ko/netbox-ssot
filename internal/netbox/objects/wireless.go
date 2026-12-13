@@ -8,11 +8,8 @@ import (
 
 type WirelessLANGroup struct {
 	NetboxObject
-	// Name is the name of the wireless lan group. This field is required.
-	Name string `json:"name,omitempty"`
-	// Slug is the slug of the wireless lan group. This field is required.
-	Slug string `json:"slug,omitempty"`
-	// Parent is the parent wireless lan group.
+	Name   string            `json:"name,omitempty"`
+	Slug   string            `json:"slug,omitempty"`
 	Parent *WirelessLANGroup `json:"parent,omitempty"`
 }
 
@@ -20,7 +17,6 @@ func (wlg WirelessLANGroup) String() string {
 	return fmt.Sprintf("WirelessLANGroup{Name: %s, Slug: %s}", wlg.Name, wlg.Slug)
 }
 
-// WirelessLANGroup implements IDItem interface.
 func (wlg *WirelessLANGroup) GetID() int {
 	return wlg.ID
 }
@@ -31,7 +27,6 @@ func (wlg *WirelessLANGroup) GetAPIPath() constants.APIPath {
 	return constants.WirelessLANGroupsAPIPath
 }
 
-// WirelessLANGroup implements OrphanItem interface.
 func (wlg *WirelessLANGroup) GetNetboxObject() *NetboxObject {
 	return &wlg.NetboxObject
 }
@@ -76,31 +71,21 @@ var (
 
 type WirelessLAN struct {
 	NetboxObject
-	// SSID is the name of the wireless lan. This field is required.
-	SSID string `json:"ssid,omitempty"`
-	// Vlan that the wireless lan is associated with.
-	Vlan *Vlan `json:"vlan,omitempty"`
-	// Group is the group of the wireless lan.
-	Group *WirelessLANGroup `json:"group,omitempty"`
-	// Status is the status of the wireless lan. This field is required.
-	Status *WirelessLANStatus `json:"status,omitempty"`
-	// Tenant of the wireless lan.
-	Tenant *Tenant `json:"tenant,omitempty"`
-	// AuthType is the authentication type of the wireless lan.
-	AuthType *WirelessLANAuthType `json:"auth_type,omitempty"`
-	// AuthCipher is the authentication cipher of the wireless lan.
+	SSID       string                 `json:"ssid,omitempty"`
+	Vlan       *Vlan                  `json:"vlan,omitempty"`
+	Group      *WirelessLANGroup      `json:"group,omitempty"`
+	Status     *WirelessLANStatus     `json:"status,omitempty"`
+	Tenant     *Tenant                `json:"tenant,omitempty"`
+	AuthType   *WirelessLANAuthType   `json:"auth_type,omitempty"`
 	AuthCipher *WirelessLANAuthCipher `json:"auth_cipher,omitempty"`
-	// AuthPsk is the pre-shared key of the wireless lan.
-	AuthPsk string `json:"auth_psk,omitempty"`
-	// Comments is the comments about the wireless lan.
-	Comments string `json:"comments,omitempty"`
+	AuthPsk    string                 `json:"auth_psk,omitempty"`
+	Comments   string                 `json:"comments,omitempty"`
 }
 
 func (wl WirelessLAN) String() string {
 	return fmt.Sprintf("WirelessLAN{SSID: %s}", wl.SSID)
 }
 
-// WirelessLAN implements IDItem interface.
 func (wl *WirelessLAN) GetID() int {
 	return wl.ID
 }
@@ -111,7 +96,6 @@ func (wl *WirelessLAN) GetAPIPath() constants.APIPath {
 	return constants.WirelessLANsAPIPath
 }
 
-// WirelessLAN implements OrphanItem interface.
 func (wl *WirelessLAN) GetNetboxObject() *NetboxObject {
 	return &wl.NetboxObject
 }

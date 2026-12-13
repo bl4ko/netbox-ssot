@@ -14,12 +14,9 @@ import (
 )
 
 const (
-	// GBToMBConversion is the multiplier to convert GB to MB.
 	GBToMBConversion = 1024
-	// RegexMatchGroups is the expected number of groups in platform name regex.
 	RegexMatchGroups = 3
-	// IPv6Version is the version number for IPv6.
-	IPv6Version = 6
+	IPv6Version      = 6
 )
 
 func (oss *Source) syncServers(nbi *inventory.NetboxInventory) error {
@@ -71,15 +68,12 @@ func (oss *Source) syncServers(nbi *inventory.NetboxInventory) error {
 		return fmt.Errorf("error adding cluster: %s", err)
 	}
 
-	// Determine VM Role
 	vmRole, err := nbi.AddVMDeviceRole(oss.Ctx)
 	if err != nil {
 		return fmt.Errorf("error adding vm device role: %s", err)
 	}
 
-	// 2. Iterate through servers and sync them as VirtualMachines
 	for _, server := range oss.Servers {
-		// Find flavor for resources
 		var vcpus float32
 		var memory int
 		var disk int
@@ -89,14 +83,13 @@ func (oss *Source) syncServers(nbi *inventory.NetboxInventory) error {
 				if flavor.ID == fMap["id"] {
 					vcpus = float32(flavor.VCPUs)
 					memory = flavor.RAM
-					disk = flavor.Disk // GB
+					disk = flavor.Disk
 					flavorName = flavor.Name
 					break
 				}
 			}
 		}
 
-		// Determine Platform
 		platformName := oss.getPlatformName(&server)
 		platform, err := nbi.AddPlatform(oss.Ctx, &objects.Platform{
 			Name: platformName,
@@ -106,7 +99,6 @@ func (oss *Source) syncServers(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("error adding platform: %s", err)
 		}
 
-		// Determine VM Status
 		vmStatus := &objects.VMStatusActive
 		if server.Status != "ACTIVE" && server.VMState != "active" {
 			vmStatus = &objects.VMStatusOffline
@@ -136,13 +128,11 @@ func (oss *Source) syncServers(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("error adding vm %s: %s", server.Name, err)
 		}
 
-		// Sync Volume/Disks
 		err = oss.syncVMVolumes(nbi, nbVM, &server)
 		if err != nil {
 			oss.Logger.Errorf(oss.Ctx, "Error syncing volumes for VM %s: %v", nbVM.Name, err)
 		}
 
-		// Sync Interfaces and IPs
 		err = oss.syncVMInterfaces(nbi, nbVM, &server)
 		if err != nil {
 			oss.Logger.Errorf(oss.Ctx, "Error syncing interfaces for VM %s: %v", nbVM.Name, err)
@@ -162,7 +152,6 @@ func (oss *Source) findImageNameByID(imageID string) string {
 }
 
 func (oss *Source) getPlatformName(server *Server) string {
-	// Define a list of functions to try for getting platform name
 	platformGetters := []func(*Server) string{
 		oss.getPlatformFromImageMetadata,
 		oss.getPlatformFromImageMap,
@@ -274,7 +263,6 @@ func (oss *Source) getPlatformFromOSDistro(server *Server) string {
 }
 
 func (oss *Source) cleanPlatformName(name string) string {
-	// e.g. almalinux9 -> Almalinux 9
 	re := regexp.MustCompile(`([a-zA-Z]+)(\d+)`)
 	matches := re.FindStringSubmatch(name)
 	if len(matches) == RegexMatchGroups {
@@ -297,7 +285,7 @@ func (oss *Source) syncVMVolumes(
 					},
 					VM:   nbVM,
 					Name: vol.Name,
-					Size: vol.Size * GBToMBConversion, // GB to MB
+					Size: vol.Size * GBToMBConversion,
 				})
 				if err != nil {
 					return err
@@ -333,7 +321,6 @@ func (oss *Source) syncVMInterfaces(
 			return err
 		}
 
-		// Handle list of addresses
 		addrList, ok := addrs.([]interface{})
 		if !ok {
 			continue
@@ -352,8 +339,6 @@ func (oss *Source) syncVMInterfaces(
 				continue
 			}
 
-			// TODO: OpenStack API exposes subnet and prefix info available on the Network endpoint.
-			// Currently, this is a known limitation where we hardcode /32 for IPv4 and /64 for IPv6.
 			prefix := "32"
 			if int(version) == IPv6Version {
 				prefix = "64"
@@ -373,7 +358,6 @@ func (oss *Source) syncVMInterfaces(
 				continue
 			}
 
-			// Set primary if not already set
 			if int(version) == 4 && primaryIPv4 == nil {
 				primaryIPv4 = nbIP
 			} else if int(version) == 6 && primaryIPv6 == nil {
@@ -382,7 +366,6 @@ func (oss *Source) syncVMInterfaces(
 		}
 	}
 
-	// Update VM with primary IPs if found
 	if primaryIPv4 != nil || primaryIPv6 != nil {
 		err := common.SetPrimaryIPAddressForObject(oss.Ctx, nbi, nbVM, primaryIPv4, primaryIPv6)
 		if err != nil {

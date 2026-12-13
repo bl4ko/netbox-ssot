@@ -52,8 +52,6 @@ func (fmcs *FMCSource) syncDevices(nbi *inventory.NetboxInventory) error {
 			return fmt.Errorf("match host to tenant %s", err)
 		}
 
-		// Match host to a role. First test if user provided relations, if not
-		// use default firewall role.
 		var deviceRole *objects.DeviceRole
 		if len(fmcs.SourceConfig.HostRoleRelations) > 0 {
 			deviceRole, err = common.MatchHostToRole(
@@ -129,8 +127,6 @@ func (fmcs *FMCSource) syncDevices(nbi *inventory.NetboxInventory) error {
 		if err != nil {
 			return fmt.Errorf("sync etherchannel interfaces: %s", err)
 		}
-		// syncSubInterfaces should be called lastly, since it is dependant
-		// on other sync functions.
 		err = fmcs.syncSubInterfaces(nbi, NBDevice, deviceUUID)
 		if err != nil {
 			return fmt.Errorf("sync subinterfaces: %s", err)
@@ -139,8 +135,6 @@ func (fmcs *FMCSource) syncDevices(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-// Helper function to extract IP address from the given interface.
-// If interface doesn't have an IP address, empty string is returned.
 func getIPAddressForIface(ipv4 *client.InterfaceIPv4) string {
 	if ipv4 != nil {
 		if ipv4.Static != nil {
@@ -166,8 +160,6 @@ func getIPAddressForIface(ipv4 *client.InterfaceIPv4) string {
 	return ""
 }
 
-// syncVlanInterfaces syncs vlan interfaces for given device,
-// into netbox inventory.
 func (fmcs *FMCSource) syncVlanInterfaces(
 	nbi *inventory.NetboxInventory,
 	nbDevice *objects.Device,
@@ -175,10 +167,8 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 ) error {
 	if vlanIfaces, ok := fmcs.DeviceVlanIfaces[deviceUUID]; ok {
 		for _, vlanIface := range vlanIfaces {
-			// Add vlan
 			ifaceTaggedVlans := []*objects.Vlan{}
 			if vlanIface.VID != 0 {
-				// Match vlan to site
 				vlanSite, err := common.MatchVlanToSite(
 					fmcs.Ctx,
 					nbi,
@@ -188,7 +178,6 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 				if err != nil {
 					return fmt.Errorf("match vlan to site: %s", err)
 				}
-				// Match vlan to group
 				vlanGroup, err := common.MatchVlanToGroup(
 					fmcs.Ctx,
 					nbi,
@@ -253,7 +242,6 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 					fmcs.SourceConfig.PermittedSubnets,
 					fmcs.SourceConfig.IgnoredSubnets,
 				) {
-					// VRF
 					ipVRF, err := common.MatchIPToVRF(fmcs.Ctx, nbi, ipAddress, fmcs.SourceConfig.IPVrfRelations)
 					if err != nil {
 						fmcs.Logger.Warningf(fmcs.Ctx, "match ip to vrf for %s: %s", ipAddress, err)
@@ -275,7 +263,6 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 					if err != nil {
 						return fmt.Errorf("add ip address")
 					}
-					// Also add prefix
 					prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(ipAddress)
 					if err != nil {
 						fmcs.Logger.Debugf(fmcs.Ctx, "extract prefix from address: %s", err)
@@ -298,16 +285,12 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 					}
 				}
 			}
-			// Add to internal map so we can connect subinterfaces
-			// with vlan interfaces.
 			fmcs.Name2NBInterface[vlanIface.Name] = NBIface
 		}
 	}
 	return nil
 }
 
-// syncPhysicalInterfaces syncs physical interfaces for given device,
-// into netbox inventory.
 func (fmcs *FMCSource) syncPhysicalInterfaces(
 	nbi *inventory.NetboxInventory,
 	nbDevice *objects.Device,
@@ -339,7 +322,6 @@ func (fmcs *FMCSource) syncPhysicalInterfaces(
 					fmcs.SourceConfig.PermittedSubnets,
 					fmcs.SourceConfig.IgnoredSubnets,
 				) {
-					// VRF
 					ipVRF, err := common.MatchIPToVRF(fmcs.Ctx, nbi, ipAddr, fmcs.SourceConfig.IPVrfRelations)
 					if err != nil {
 						fmcs.Logger.Warningf(fmcs.Ctx, "match ip to vrf for %s: %s", ipAddr, err)
@@ -363,8 +345,6 @@ func (fmcs *FMCSource) syncPhysicalInterfaces(
 					}
 				}
 			}
-			// Add to internal map so we can connect subinterfaces
-			// with physical interfaces.
 			fmcs.Name2NBInterface[pIface.Name] = NBIface
 		}
 	}
@@ -390,7 +370,7 @@ func (fmcs *FMCSource) syncEtherChannelInterfaces(
 				Device: nbDevice,
 				Status: eIface.Enabled,
 				MTU:    eIface.MTU,
-				Type:   &objects.OtherInterfaceType, // TODO
+				Type:   &objects.OtherInterfaceType,
 			})
 			if err != nil {
 				return fmt.Errorf("add ether channel interface: %s", err)
@@ -402,7 +382,6 @@ func (fmcs *FMCSource) syncEtherChannelInterfaces(
 					fmcs.SourceConfig.PermittedSubnets,
 					fmcs.SourceConfig.IgnoredSubnets,
 				) {
-					// VRF
 					ipVRF, err := common.MatchIPToVRF(fmcs.Ctx, nbi, ipAddr, fmcs.SourceConfig.IPVrfRelations)
 					if err != nil {
 						fmcs.Logger.Warningf(fmcs.Ctx, "match ip to vrf for %s: %s", ipAddr, err)
@@ -426,15 +405,12 @@ func (fmcs *FMCSource) syncEtherChannelInterfaces(
 					}
 				}
 			}
-			// Add to internal map so we can connect subinterfaces
-			// with etherchannel interfaces.
 			fmcs.Name2NBInterface[eIface.Name] = NBIface
 		}
 	}
 	return nil
 }
 
-// syncSubInterfaces syncs sub interfaces for a given nbDevice and its deviceUUID.
 func (fmcs *FMCSource) syncSubInterfaces(
 	nbi *inventory.NetboxInventory,
 	nbDevice *objects.Device,
@@ -442,10 +418,8 @@ func (fmcs *FMCSource) syncSubInterfaces(
 ) error {
 	if subIfaces, ok := fmcs.DeviceSubIfaces[deviceUUID]; ok {
 		for _, subIface := range subIfaces {
-			// Add vlan
 			ifaceTaggedVlans := []*objects.Vlan{}
 			if subIface.VlanID > 1 {
-				// Match vlan to site
 				vlanSite, err := common.MatchVlanToSite(
 					fmcs.Ctx,
 					nbi,
@@ -455,7 +429,6 @@ func (fmcs *FMCSource) syncSubInterfaces(
 				if err != nil {
 					return fmt.Errorf("match subiface vlan to site: %s", err)
 				}
-				// Match vlan to group
 				vlanGroup, err := common.MatchVlanToGroup(
 					fmcs.Ctx,
 					nbi,
@@ -523,7 +496,6 @@ func (fmcs *FMCSource) syncSubInterfaces(
 					fmcs.SourceConfig.PermittedSubnets,
 					fmcs.SourceConfig.IgnoredSubnets,
 				) {
-					// VRF
 					ipVRF, err := common.MatchIPToVRF(fmcs.Ctx, nbi, ipAddress, fmcs.SourceConfig.IPVrfRelations)
 					if err != nil {
 						fmcs.Logger.Warningf(fmcs.Ctx, "match ip to vrf for %s: %s", ipAddress, err)
@@ -545,7 +517,6 @@ func (fmcs *FMCSource) syncSubInterfaces(
 					if err != nil {
 						return fmt.Errorf("add ip address")
 					}
-					// Also add prefix
 					prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(ipAddress)
 					if err != nil {
 						fmcs.Logger.Debugf(fmcs.Ctx, "extract prefix from address: %s", err)

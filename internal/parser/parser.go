@@ -40,7 +40,6 @@ func (l *LoggerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		return nil
 	}
 
-	// Check the type of level
 	switch item := rawMarshal["level"].(type) {
 	case int:
 		l.Level = item
@@ -75,13 +74,10 @@ const (
 	HTTPS HTTPScheme = "https"
 )
 
-// Configuration that can be used for Netbox.
-// In netbox block.
 type NetboxConfig struct {
-	APIToken string `yaml:"apiToken"`
-	Hostname string `yaml:"hostname"`
-	Port     int    `yaml:"port"`
-	// Can be http or https (default)
+	APIToken               string     `yaml:"apiToken"`
+	Hostname               string     `yaml:"hostname"`
+	Port                   int        `yaml:"port"`
 	HTTPScheme             HTTPScheme `yaml:"httpScheme"`
 	ValidateCert           bool       `yaml:"validateCert"`
 	Timeout                int        `yaml:"timeout"`
@@ -111,7 +107,6 @@ func (n NetboxConfig) String() string {
 	)
 }
 
-// Configuration that can be used for each of the sources.
 type SourceConfig struct {
 	Name                string               `yaml:"name"`
 	Type                constants.SourceType `yaml:"type"`
@@ -153,7 +148,6 @@ type SourceConfig struct {
 	ClusterType         string               `yaml:"clusterType"`
 	ClusterGroupName    string               `yaml:"clusterGroupName"`
 
-	// Relations
 	DatacenterClusterGroupRelations map[string]string `yaml:"datacenterClusterGroupRelations"`
 	HostSiteRelations               map[string]string `yaml:"hostSiteRelations"`
 	HostRoleRelations               map[string]string `yaml:"hostRoleRelations"`
@@ -171,8 +165,6 @@ type SourceConfig struct {
 	CustomFieldMappings             map[string]string `yaml:"customFieldMappings"`
 }
 
-// UnmarshalYAML is a custom unmarshal function for SourceConfig.
-// This is needed because we map relations to the map[string]string.
 func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error { //nolint:gocyclo
 	type realSourceConfig struct {
 		Name                            string               `yaml:"name"`
@@ -423,7 +415,6 @@ func (sc SourceConfig) String() string {
 	)
 }
 
-// Validates the user's config for limits and required fields.
 func validateConfig(config *Config) error {
 	err := validateLoggerConfig(config)
 	if err != nil {
@@ -450,9 +441,7 @@ func validateLoggerConfig(config *Config) error {
 	return nil
 }
 
-// Function that validates NetboxConfig.
 func validateNetboxConfig(config *Config) error {
-	// Validate Netbox config
 	if config.Netbox.APIToken == "" {
 		return errors.New("netbox.apiToken: cannot be empty")
 	}
@@ -490,7 +479,6 @@ func validateNetboxConfig(config *Config) error {
 	if config.Netbox.TagColor == "" {
 		config.Netbox.TagColor = constants.SsotTagColor
 	} else {
-		// Ensure that TagColor is a string of 6 hexadecimal characters
 		if len(config.Netbox.TagColor) != len("ffffff") {
 			return errors.New("netbox.tagColor: must be a string of 6 hexadecimal characters")
 		}
@@ -533,7 +521,6 @@ func validateNetboxConfig(config *Config) error {
 
 //nolint:gocyclo
 func validateSourceConfig(config *Config) error {
-	// Validate Sources
 	for i := range config.Sources {
 		externalSource := &config.Sources[i]
 		externalSourceStr := externalSource.Name
@@ -631,7 +618,6 @@ func validateSourceConfig(config *Config) error {
 			}
 		}
 
-		// Try to compile interfaceFilter
 		_, err := regexp.Compile(externalSource.InterfaceFilter)
 		if err != nil {
 			return fmt.Errorf("%s.interfaceFilter: wrong format: %s", externalSourceStr, err)
@@ -641,14 +627,12 @@ func validateSourceConfig(config *Config) error {
 }
 
 func ParseConfig(configFilename string) (*Config, error) {
-	// First we read the config file
 	file, err := os.Open(configFilename)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
-	// Define Config with default values
 	config := &Config{
 		Logger: &LoggerConfig{
 			Level: 1,
@@ -663,13 +647,11 @@ func ParseConfig(configFilename string) (*Config, error) {
 		Sources: []SourceConfig{},
 	}
 
-	// Parse the config file into a Config struct
 	err = yaml.NewDecoder(file).Decode(config)
 	if err != nil {
 		return nil, err
 	}
 
-	// Validate the config for limits and required fields
 	err = validateConfig(config)
 	if err != nil {
 		return nil, err

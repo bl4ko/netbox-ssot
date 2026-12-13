@@ -1,4 +1,3 @@
-// This file contains all objects that are common to all Netbox objects.
 package objects
 
 import (
