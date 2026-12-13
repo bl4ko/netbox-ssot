@@ -186,6 +186,16 @@ func findIPAddressAcrossVRFs(index map[string]*objects.IPAddress, address string
 	return "", nil
 }
 
+func findIPAddressByHostAcrossVRFs(index map[string]*objects.IPAddress, address string) (string, *objects.IPAddress) {
+	hostAddress := utils.GetIPAddressWithoutMask(address)
+	for key, ip := range index {
+		if utils.GetIPAddressWithoutMask(ip.Address) == hostAddress {
+			return key, ip
+		}
+	}
+	return "", nil
+}
+
 func findPrefixAcrossVRFs(vrfMap map[int]*objects.Prefix) (int, *objects.Prefix) {
 	for vrfID, prefix := range vrfMap {
 		return vrfID, prefix

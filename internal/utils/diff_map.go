@@ -455,6 +455,11 @@ func sanitizeCustomFieldValue(val interface{}) interface{} {
 		if id, hasID := m["id"]; hasID {
 			return id
 		}
+		if value, hasValue := m["value"]; hasValue {
+			if _, hasLabel := m["label"]; hasLabel {
+				return value
+			}
+		}
 	}
 	if s, ok := val.([]interface{}); ok {
 		sanitized := make([]interface{}, len(s))
