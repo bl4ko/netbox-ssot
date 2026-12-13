@@ -785,7 +785,12 @@ const (
 	MockVersionResponseJSON = "{\"django-version\": \"4.2.10\"}"
 )
 
-func mockEndpointHandler(getResp interface{}, createID int, patchResp interface{}) http.HandlerFunc {
+func mockEndpointHandler(
+	getResp interface{},
+	createID int,
+	patchResp interface{},
+	postTransform func(map[string]interface{}),
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -800,13 +805,17 @@ func mockEndpointHandler(getResp interface{}, createID int, patchResp interface{
 			if err := validateCustomFieldsPayload(body); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				errResp := map[string][]string{"custom_fields": {err.Error()}}
-				resp, _ := json.Marshal(errResp)
-				_, _ = w.Write(resp)
+				if resp, marshalErr := json.Marshal(errResp); marshalErr == nil {
+					_, _ = w.Write(resp)
+				}
 				return
 			}
 			var obj map[string]interface{}
 			if err := json.Unmarshal(body, &obj); err == nil {
 				obj["id"] = createID
+				if postTransform != nil {
+					postTransform(obj)
+				}
 			}
 			w.WriteHeader(http.StatusCreated)
 			resp, err := json.Marshal(obj)
@@ -819,8 +828,9 @@ func mockEndpointHandler(getResp interface{}, createID int, patchResp interface{
 			if err := validateCustomFieldsPayload(body); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				errResp := map[string][]string{"custom_fields": {err.Error()}}
-				resp, _ := json.Marshal(errResp)
-				_, _ = w.Write(resp)
+				if resp, marshalErr := json.Marshal(errResp); marshalErr == nil {
+					_, _ = w.Write(resp)
+				}
 				return
 			}
 			w.WriteHeader(http.StatusOK)
@@ -832,8 +842,33 @@ func mockEndpointHandler(getResp interface{}, createID int, patchResp interface{
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		default:
-			log.Printf("Wrong http method: %q", r.Method) //nolint:gosec
+			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
+	}
+}
+
+func expandContactAssignmentPost(obj map[string]interface{}) {
+	if contactID, ok := obj["contact"].(float64); ok {
+		id := int(contactID)
+		contact := objects.Contact{NetboxObject: objects.NetboxObject{ID: id}}
+		for _, c := range MockContactsGetResponse.Results {
+			if c.ID == id {
+				contact = c
+				break
+			}
+		}
+		obj["contact"] = contact
+	}
+	if roleID, ok := obj["role"].(float64); ok {
+		id := int(roleID)
+		role := objects.ContactRole{NetboxObject: objects.NetboxObject{ID: id}}
+		for _, r := range MockContactRolesGetResponse.Results {
+			if r.ID == id {
+				role = r
+				break
+			}
+		}
+		obj["role"] = role
 	}
 }
 
@@ -883,8 +918,12 @@ func CreateMockServer() *httptest.Server {
 		{constants.WirelessLANGroupsAPIPath, MockWirelessLANGroupsGetResponse, 3, MockWirelessLANGroupPatchResponse},
 	}
 
+	postTransforms := map[constants.APIPath]func(map[string]interface{}){
+		constants.ContactAssignmentsAPIPath: expandContactAssignmentPost,
+	}
+
 	for _, ep := range endpoints {
-		handler.HandleFunc(string(ep.path), mockEndpointHandler(ep.get, ep.createID, ep.patch))
+		handler.HandleFunc(string(ep.path), mockEndpointHandler(ep.get, ep.createID, ep.patch, postTransforms[ep.path]))
 	}
 
 	handler.HandleFunc("/api/status/", func(w http.ResponseWriter, _ *http.Request) {
@@ -897,8 +936,9 @@ func CreateMockServer() *httptest.Server {
 
 	handler.HandleFunc("/api/read-error", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		//nolint:all
-		w.(http.Flusher).Flush()
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
 	})
 
 	handler.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -969,7 +1009,7 @@ func validateCustomFieldsPayload(body []byte) error {
 		if nested, isMap := val.(map[string]interface{}); isMap {
 			if _, hasDisplay := nested["display"]; hasDisplay {
 				return fmt.Errorf(
-					"cannot resolve keyword 'display' into field for custom_field '%s'", key, //nolint:perfsprint
+					"cannot resolve keyword 'display' into field for custom_field '%s'", key,
 				)
 			}
 		}

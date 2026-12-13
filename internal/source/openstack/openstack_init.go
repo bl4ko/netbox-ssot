@@ -9,6 +9,7 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
 	"github.com/gophercloud/gophercloud/v2/openstack/image/v2/images"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/subnets"
 )
 
 func (oss *Source) initServers(ctx context.Context) error {
@@ -52,6 +53,21 @@ func (oss *Source) initNetworks(ctx context.Context) error {
 	}
 
 	oss.Networks = allNetworks
+	return nil
+}
+
+func (oss *Source) initSubnets(ctx context.Context) error {
+	allPages, err := subnets.List(oss.NetworkClient, subnets.ListOpts{}).AllPages(ctx)
+	if err != nil {
+		return fmt.Errorf("error listing subnets: %s", err)
+	}
+
+	allSubnets, err := subnets.ExtractSubnets(allPages)
+	if err != nil {
+		return fmt.Errorf("error extracting subnets: %s", err)
+	}
+
+	oss.Subnets = allSubnets
 	return nil
 }
 
