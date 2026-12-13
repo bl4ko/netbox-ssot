@@ -17,16 +17,17 @@ import (
 )
 
 type NetboxInventory struct {
-	Logger              *logger.Logger
-	NetboxConfig        *parser.NetboxConfig
-	DryRun              bool
-	NetboxAPI           *service.NetboxClient
-	SourcePriority      map[string]int
-	ArpDataLifeSpan     int
-	OrphanManager       *OrphanManager
-	SsotTag             *objects.Tag
-	IgnoreDeviceTypeTag *objects.Tag
-	Ctx                 context.Context //nolint:containedctx
+	Logger                    *logger.Logger
+	NetboxConfig              *parser.NetboxConfig
+	DryRun                    bool
+	NetboxAPI                 *service.NetboxClient
+	SourcePriority            map[string]int
+	StaleTagRemovalSourceTags map[string]bool
+	ArpDataLifeSpan           int
+	OrphanManager             *OrphanManager
+	SsotTag                   *objects.Tag
+	IgnoreDeviceTypeTag       *objects.Tag
+	Ctx                       context.Context //nolint:containedctx
 
 	tagsIndexByName map[string]*objects.Tag
 	tagsLock        sync.Mutex

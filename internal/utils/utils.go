@@ -39,23 +39,42 @@ func ValidateRegexRelations(regexRelations []string) error {
 	return nil
 }
 
-func ConvertStringsToRegexPairs(input []string) map[string]string {
-	output := make(map[string]string, len(input))
+type RegexRelation struct {
+	Regex string
+	Value string
+}
+
+type RegexRelations []RegexRelation
+
+func (r RegexRelations) GetValue(key string) (string, bool) {
+	for _, relation := range r {
+		if relation.Regex == key {
+			return relation.Value, true
+		}
+	}
+	return "", false
+}
+
+func ConvertStringsToRegexPairs(input []string) RegexRelations {
+	output := make(RegexRelations, 0, len(input))
 	for _, s := range input {
 		pair := strings.Split(s, "=")
-		output[strings.TrimSpace(pair[0])] = strings.TrimSpace(pair[1])
+		output = append(output, RegexRelation{
+			Regex: strings.TrimSpace(pair[0]),
+			Value: strings.TrimSpace(pair[1]),
+		})
 	}
 	return output
 }
 
-func MatchStringToValue(input string, patterns map[string]string) (string, error) {
-	for regex, value := range patterns {
-		matched, err := regexp.MatchString(regex, input)
+func MatchStringToValue(input string, relations RegexRelations) (string, error) {
+	for _, relation := range relations {
+		matched, err := regexp.MatchString(relation.Regex, input)
 		if err != nil {
 			return "", err
 		}
 		if matched {
-			return value, nil
+			return relation.Value, nil
 		}
 	}
 	return "", nil

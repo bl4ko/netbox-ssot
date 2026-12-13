@@ -129,6 +129,7 @@ type SourceConfig struct {
 	IgnoreVMTemplates   bool                 `yaml:"ignoreVMTemplates"`
 	IgnoreVMDisks       bool                 `yaml:"ignoreVMDisks"`
 	IgnoreTags          bool                 `yaml:"ignoreTags"`
+	RemoveStaleTags     bool                 `yaml:"removeStaleTags"`
 	AssignDomainName    string               `yaml:"assignDomainName"`
 	ContinueOnError     bool                 `yaml:"continueOnError"`
 	VlanPrefix          string               `yaml:"vlanPrefix"`
@@ -148,21 +149,21 @@ type SourceConfig struct {
 	ClusterType         string               `yaml:"clusterType"`
 	ClusterGroupName    string               `yaml:"clusterGroupName"`
 
-	DatacenterClusterGroupRelations map[string]string `yaml:"datacenterClusterGroupRelations"`
-	HostSiteRelations               map[string]string `yaml:"hostSiteRelations"`
-	HostRoleRelations               map[string]string `yaml:"hostRoleRelations"`
-	ClusterSiteRelations            map[string]string `yaml:"clusterSiteRelations"`
-	ClusterTenantRelations          map[string]string `yaml:"clusterTenantRelations"`
-	HostTenantRelations             map[string]string `yaml:"hostTenantRelations"`
-	VMTenantRelations               map[string]string `yaml:"vmTenantRelations"`
-	VMRoleRelations                 map[string]string `yaml:"vmRoleRelations"`
-	VlanGroupRelations              map[string]string `yaml:"vlanGroupRelations"`
-	VlanGroupSiteRelations          map[string]string `yaml:"vlanGroupSiteRelations"`
-	VlanTenantRelations             map[string]string `yaml:"vlanTenantRelations"`
-	VlanSiteRelations               map[string]string `yaml:"vlanSiteRelations"`
-	IPVrfRelations                  map[string]string `yaml:"ipVrfRelations"`
-	WlanTenantRelations             map[string]string `yaml:"wlanTenantRelations"`
-	CustomFieldMappings             map[string]string `yaml:"customFieldMappings"`
+	DatacenterClusterGroupRelations utils.RegexRelations `yaml:"datacenterClusterGroupRelations"`
+	HostSiteRelations               utils.RegexRelations `yaml:"hostSiteRelations"`
+	HostRoleRelations               utils.RegexRelations `yaml:"hostRoleRelations"`
+	ClusterSiteRelations            utils.RegexRelations `yaml:"clusterSiteRelations"`
+	ClusterTenantRelations          utils.RegexRelations `yaml:"clusterTenantRelations"`
+	HostTenantRelations             utils.RegexRelations `yaml:"hostTenantRelations"`
+	VMTenantRelations               utils.RegexRelations `yaml:"vmTenantRelations"`
+	VMRoleRelations                 utils.RegexRelations `yaml:"vmRoleRelations"`
+	VlanGroupRelations              utils.RegexRelations `yaml:"vlanGroupRelations"`
+	VlanGroupSiteRelations          utils.RegexRelations `yaml:"vlanGroupSiteRelations"`
+	VlanTenantRelations             utils.RegexRelations `yaml:"vlanTenantRelations"`
+	VlanSiteRelations               utils.RegexRelations `yaml:"vlanSiteRelations"`
+	IPVrfRelations                  utils.RegexRelations `yaml:"ipVrfRelations"`
+	WlanTenantRelations             utils.RegexRelations `yaml:"wlanTenantRelations"`
+	CustomFieldMappings             utils.RegexRelations `yaml:"customFieldMappings"`
 }
 
 func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error { //nolint:gocyclo
@@ -190,6 +191,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		IgnoreVMTemplates               bool                 `yaml:"ignoreVMTemplates"`
 		IgnoreVMDisks                   bool                 `yaml:"ignoreVMDisks"`
 		IgnoreTags                      bool                 `yaml:"ignoreTags"`
+		RemoveStaleTags                 bool                 `yaml:"removeStaleTags"`
 		ContinueOnError                 bool                 `yaml:"continueOnError"`
 		DefaultIPv4MaskBits             int                  `yaml:"defaultIPv4MaskBits"`
 		DefaultIPv6MaskBits             int                  `yaml:"defaultIPv6MaskBits"`
@@ -249,6 +251,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	sc.IgnoreVMTemplates = rawMarshal.IgnoreVMTemplates
 	sc.IgnoreVMDisks = rawMarshal.IgnoreVMDisks
 	sc.IgnoreTags = rawMarshal.IgnoreTags
+	sc.RemoveStaleTags = rawMarshal.RemoveStaleTags
 	sc.ContinueOnError = rawMarshal.ContinueOnError
 	sc.DefaultIPv4MaskBits = rawMarshal.DefaultIPv4MaskBits
 	sc.DefaultIPv6MaskBits = rawMarshal.DefaultIPv6MaskBits
