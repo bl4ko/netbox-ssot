@@ -130,3 +130,22 @@ func GetPrefixAndMaskFromIPAddress(ipAddress string) (string, int, error) {
 	maskBits, _ := ipNet.Mask.Size()
 	return ipNet.String(), maskBits, err
 }
+
+func IsHostPrefix(ipAddress string) bool {
+	_, ipNet, err := net.ParseCIDR(ipAddress)
+	if err != nil {
+		return false
+	}
+	maskBits, _ := ipNet.Mask.Size()
+	if ipNet.IP.To4() != nil {
+		return maskBits == constants.MaxIPv4MaskBits
+	}
+	return maskBits == constants.MaxIPv6MaskBits
+}
+
+func GetIPAddressWithoutMask(ipAddress string) string {
+	if idx := strings.LastIndex(ipAddress, "/"); idx != -1 {
+		return ipAddress[:idx]
+	}
+	return ipAddress
+}

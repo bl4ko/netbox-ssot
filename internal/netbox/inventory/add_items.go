@@ -1224,6 +1224,17 @@ func (nbi *NetboxInventory) AddIPAddress(
 		}
 	}
 
+	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; !ok {
+		if foundKey, foundIP := findIPAddressByHostAcrossVRFs(
+			nbi.ipAddressesIndex[objType][objName][ifaceName], newIPAddress.Address,
+		); foundIP != nil {
+			if newIPAddress.VRF == nil {
+				newIPAddress.VRF = foundIP.VRF
+			}
+			indexKey = foundKey
+		}
+	}
+
 	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; ok {
 		oldIPAddress := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]
 		nbi.OrphanManager.RemoveItem(oldIPAddress)
@@ -1276,6 +1287,13 @@ func (nbi *NetboxInventory) AddIPAddress(
 				nbi.NetboxAPI,
 				fmt.Sprintf("&address=%s", url.QueryEscape(newIPAddress.Address)),
 			)
+			if getErr == nil && len(existingIPs) == 0 {
+				existingIPs, getErr = service.GetAll[objects.IPAddress](
+					ctx,
+					nbi.NetboxAPI,
+					fmt.Sprintf("&address=%s", url.QueryEscape(utils.GetIPAddressWithoutMask(newIPAddress.Address))),
+				)
+			}
 			if getErr != nil || len(existingIPs) == 0 {
 				return nil, err
 			}
@@ -1292,6 +1310,9 @@ func (nbi *NetboxInventory) AddIPAddress(
 				"dns_name":             newIPAddress.DNSName,
 				"tags":                 newIPAddress.Tags,
 				"custom_fields":        newIPAddress.CustomFields,
+			}
+			if chosenIP.Address != newIPAddress.Address {
+				patchData["address"] = newIPAddress.Address
 			}
 			patchedIP, patchErr := service.Patch[objects.IPAddress](ctx, nbi.NetboxAPI, chosenIP.ID, patchData)
 			if patchErr != nil {
