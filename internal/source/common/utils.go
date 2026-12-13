@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
@@ -360,6 +361,58 @@ func CreateMACAddressForObjectType(
 		)
 	}
 	return nbMACAddress, nil
+}
+
+func SelectPrimaryIPs(
+	ipv4Addresses []*objects.IPAddress,
+	ipv6Addresses []*objects.IPAddress,
+	defaultGatewayIPv4 string,
+	defaultGatewayIPv6 string,
+	permittedSubnets []string,
+	ignoredSubnets []string,
+) (*objects.IPAddress, *objects.IPAddress) {
+	return selectPrimaryIP(ipv4Addresses, defaultGatewayIPv4, permittedSubnets, ignoredSubnets),
+		selectPrimaryIP(ipv6Addresses, defaultGatewayIPv6, permittedSubnets, ignoredSubnets)
+}
+
+func selectPrimaryIP(
+	addresses []*objects.IPAddress,
+	defaultGateway string,
+	permittedSubnets []string,
+	ignoredSubnets []string,
+) *objects.IPAddress {
+	var best *objects.IPAddress
+	bestScore := -1
+	for _, addr := range addresses {
+		if addr == nil || !utils.IsPermittedIPAddress(addr.Address, permittedSubnets, ignoredSubnets) {
+			continue
+		}
+		ip, err := parseIPAddr(addr.Address)
+		if err != nil || ip.IsLoopback() || ip.IsUnspecified() ||
+			ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+			continue
+		}
+		score := 0
+		if defaultGateway != "" && utils.SubnetContainsIPAddress(defaultGateway, addr.Address) {
+			score += 2
+		}
+		if addr.Status == nil || *addr.Status != objects.IPAddressStatusDeprecated {
+			score++
+		}
+		if score > bestScore {
+			best = addr
+			bestScore = score
+		}
+	}
+	return best
+}
+
+func parseIPAddr(address string) (netip.Addr, error) {
+	cleaned := utils.RemoveZoneIndexFromIPAddress(address)
+	if idx := strings.Index(cleaned, "/"); idx != -1 {
+		cleaned = cleaned[:idx]
+	}
+	return netip.ParseAddr(cleaned)
 }
 
 func SetPrimaryIPAddressForObject(

@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
@@ -13,7 +12,6 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/netbox/inventory"
 	"github.com/bl4ko/netbox-ssot/internal/parser"
 	"github.com/bl4ko/netbox-ssot/internal/source"
-	"github.com/bl4ko/netbox-ssot/internal/source/common"
 )
 
 var (
@@ -73,51 +71,22 @@ func main() {
 	}
 	ssotLogger.Debug(mainCtx, "Netbox inventory initialized: ", netboxInventory)
 
-	successfullRun := true
-	encounteredErrors := map[string]error{}
-
-	var wg sync.WaitGroup
+	runs := make([]sourceRun, 0, len(config.Sources))
 	for i := range config.Sources {
 		sourceConfig := &config.Sources[i]
 		ssotLogger.Info(mainCtx, "Processing source ", sourceConfig.Name, "...")
 		sourceCtx := context.WithValue(mainCtx, constants.CtxSourceKey, sourceConfig.Name)
-		source, err := source.NewSource(sourceCtx, sourceConfig, ssotLogger, netboxInventory)
+		src, err := source.NewSource(sourceCtx, sourceConfig, ssotLogger, netboxInventory)
 		if err != nil {
 			ssotLogger.Error(sourceCtx, err)
 			os.Exit(1)
 		}
 		ssotLogger.Infof(sourceCtx, "Successfully created source %s", constants.CheckMark)
-		ssotLogger.Debugf(sourceCtx, "Source content: %s", source)
-		wg.Add(1)
-		go func(sourceCtx context.Context, source common.Source) {
-			defer wg.Done()
-			sourceName, ok := sourceCtx.Value(constants.CtxSourceKey).(string)
-			if !ok {
-				ssotLogger.Errorf(sourceCtx, "source ctx value is not set")
-				return
-			}
-			ssotLogger.Info(sourceCtx, "Initializing source")
-			err = source.Init()
-			if err != nil {
-				ssotLogger.Error(sourceCtx, err)
-				successfullRun = false
-				encounteredErrors[sourceName] = err
-				return
-			}
-			ssotLogger.Infof(sourceCtx, "Successfully initialized source %s", constants.CheckMark)
-
-			ssotLogger.Info(sourceCtx, "Syncing source...")
-			err = source.Sync(netboxInventory)
-			if err != nil {
-				successfullRun = false
-				ssotLogger.Error(sourceCtx, err)
-				encounteredErrors[sourceName] = err
-				return
-			}
-			ssotLogger.Infof(sourceCtx, "Source synced successfully %s", constants.CheckMark)
-		}(sourceCtx, source)
+		ssotLogger.Debugf(sourceCtx, "Source content: %s", src)
+		runs = append(runs, sourceRun{ctx: sourceCtx, name: sourceConfig.Name, source: src})
 	}
-	wg.Wait()
+	encounteredErrors := runSources(runs, ssotLogger, netboxInventory)
+	successfullRun := len(encounteredErrors) == 0
 
 	if successfullRun {
 		ssotLogger.Info(mainCtx, "Cleaning up orphaned objects...")

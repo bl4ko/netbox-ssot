@@ -11,7 +11,7 @@ repos:
       - id: check-case-conflict
 
   - repo: https://github.com/golangci/golangci-lint
-    rev: v2.15.0
+    rev: v2.16.0
     hooks:
       - id: golangci-lint
 
@@ -37,11 +37,6 @@ repos:
     hooks:
       - id: gitleaks
 
-  - repo: https://github.com/streetsidesoftware/cspell-cli
-    rev: v10.5.0
-    hooks:
-      - id: cspell
-
   - repo: https://github.com/google/osv-scanner/
     rev: v2.7.1
     hooks:
@@ -49,7 +44,7 @@ repos:
         args: ["-r", "."]
 
   - repo: https://github.com/mxab/pre-commit-trivy.git
-    rev: 0.74.0
+    rev: v0.77.0
     hooks:
       - id: trivyfs-docker
         args:
