@@ -2,6 +2,7 @@ package openstack
 
 import (
 	"fmt"
+	"net/netip"
 	"regexp"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
@@ -9,6 +10,7 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/netbox/objects"
 	"github.com/bl4ko/netbox-ssot/internal/source/common"
 	"github.com/bl4ko/netbox-ssot/internal/utils"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/subnets"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -339,16 +341,13 @@ func (oss *Source) syncVMInterfaces(
 				continue
 			}
 
-			prefix := "32"
-			if int(version) == IPv6Version {
-				prefix = "64"
-			}
+			address := oss.resolveIPAddressWithMask(netName, ipStr, int(version))
 
 			nbIP, err := nbi.AddIPAddress(oss.Ctx, &objects.IPAddress{
 				NetboxObject: objects.NetboxObject{
 					Tags: oss.GetSourceTags(),
 				},
-				Address:            fmt.Sprintf("%s/%s", ipStr, prefix),
+				Address:            address,
 				AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 				AssignedObjectID:   vmi.ID,
 				Status:             &objects.IPAddressStatusActive,
@@ -374,4 +373,58 @@ func (oss *Source) syncVMInterfaces(
 	}
 
 	return nil
+}
+
+func (oss *Source) resolveIPAddressWithMask(netName, ipStr string, version int) string {
+	addr, err := netip.ParseAddr(ipStr)
+	if err == nil {
+		networkIDs := make(map[string]bool)
+		subnetIDs := make(map[string]bool)
+		for _, network := range oss.Networks {
+			if network.Name == netName {
+				networkIDs[network.ID] = true
+				for _, subnetID := range network.Subnets {
+					subnetIDs[subnetID] = true
+				}
+			}
+		}
+
+		if len(networkIDs) > 0 || len(subnetIDs) > 0 {
+			if maskBits, ok := matchBestSubnetMask(addr, oss.Subnets, func(s subnets.Subnet) bool {
+				return subnetIDs[s.ID] || networkIDs[s.NetworkID]
+			}); ok {
+				return fmt.Sprintf("%s/%d", ipStr, maskBits)
+			}
+		}
+		if maskBits, ok := matchBestSubnetMask(addr, oss.Subnets, nil); ok {
+			return fmt.Sprintf("%s/%d", ipStr, maskBits)
+		}
+	}
+
+	hostMask := constants.MaxIPv4MaskBits
+	if version == IPv6Version || (err == nil && addr.Is6()) {
+		hostMask = constants.MaxIPv6MaskBits
+	}
+	return fmt.Sprintf("%s/%d", ipStr, hostMask)
+}
+
+func matchBestSubnetMask(
+	addr netip.Addr,
+	candidates []subnets.Subnet,
+	filter func(subnets.Subnet) bool,
+) (int, bool) {
+	bestBits := -1
+	for _, s := range candidates {
+		if filter != nil && !filter(s) {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(s.CIDR)
+		if err != nil {
+			continue
+		}
+		if prefix.Contains(addr) && prefix.Bits() > bestBits {
+			bestBits = prefix.Bits()
+		}
+	}
+	return bestBits, bestBits >= 0
 }
