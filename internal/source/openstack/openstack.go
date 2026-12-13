@@ -19,6 +19,7 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/compute/v2/servers"
 	"github.com/gophercloud/gophercloud/v2/openstack/image/v2/images"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/subnets"
 )
 
 type Server struct {
@@ -40,6 +41,7 @@ type Source struct {
 	Servers  []Server
 	Flavors  []flavors.Flavor
 	Networks []networks.Network
+	Subnets  []subnets.Subnet
 	Volumes  []volumes.Volume
 	Images   []images.Image
 
@@ -211,6 +213,7 @@ func (oss *Source) Init() error {
 		oss.initServers,
 		oss.initFlavors,
 		oss.initNetworks,
+		oss.initSubnets,
 		oss.initVolumes,
 		oss.initImages,
 	}
