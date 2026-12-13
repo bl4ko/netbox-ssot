@@ -434,6 +434,35 @@ func (o *OVirtSource) networkDataForClusterID(clusterID string) (*NetworkData, s
 	return o.Networks[dcID], dcName
 }
 
+type hostIPData struct {
+	address string
+	status  *objects.IPAddressStatus
+}
+
+func ovirtBootProtocolToIPStatus(bp ovirtsdk4.BootProtocol, exists bool) *objects.IPAddressStatus {
+	if !exists {
+		return &objects.IPAddressStatusActive
+	}
+	switch bp {
+	case ovirtsdk4.BOOTPROTOCOL_DHCP, ovirtsdk4.BOOTPROTOCOL_POLY_DHCP_AUTOCONF:
+		return &objects.IPAddressStatusDHCP
+	case ovirtsdk4.BOOTPROTOCOL_AUTOCONF:
+		return &objects.IPAddressStatusSLAAC
+	default:
+		return &objects.IPAddressStatusActive
+	}
+}
+
+func ovirtVMNicEnabled(nic *ovirtsdk4.Nic) bool {
+	if plugged, ok := nic.Plugged(); ok && !plugged {
+		return false
+	}
+	if linked, ok := nic.Linked(); ok && !linked {
+		return false
+	}
+	return true
+}
+
 func (o *OVirtSource) syncHostNics(
 	nbi *inventory.NetboxInventory,
 	ovirtHost *ovirtsdk4.Host,
@@ -445,8 +474,8 @@ func (o *OVirtSource) syncHostNics(
 		processedNicsIDs := make(map[string]bool)
 		nicName2nicID := map[string]string{}
 		nicID2nbNic := map[string]*objects.Interface{}
-		nicID2IPv4 := map[string]string{}
-		nicID2IPv6 := map[string]string{}
+		nicID2IPv4 := map[string]hostIPData{}
+		nicID2IPv6 := map[string]hostIPData{}
 		nicID2MAC := map[string]string{}
 
 		var hostIP string
@@ -535,7 +564,7 @@ func (o *OVirtSource) syncHostNics(
 
 		for nicID, ipv4 := range nicID2IPv4 {
 			nbNic := nicID2nbNic[nicID]
-			address := strings.Split(ipv4, "/")[0]
+			address := strings.Split(ipv4.address, "/")[0]
 			if utils.IsPermittedIPAddress(
 				address,
 				o.SourceConfig.PermittedSubnets,
@@ -552,8 +581,8 @@ func (o *OVirtSource) syncHostNics(
 							constants.CustomFieldArpEntryName: false,
 						},
 					},
-					Address:            ipv4,
-					Status:             &objects.IPAddressStatusActive,
+					Address:            ipv4.address,
+					Status:             ipv4.status,
 					DNSName:            utils.ReverseLookup(address),
 					AssignedObjectType: constants.ContentTypeDcimInterface,
 					AssignedObjectID:   nbNic.ID,
@@ -594,7 +623,7 @@ func (o *OVirtSource) syncHostNics(
 		}
 		for nicID, ipv6 := range nicID2IPv6 {
 			nbNic := nicID2nbNic[nicID]
-			address := strings.Split(ipv6, "/")[0]
+			address := strings.Split(ipv6.address, "/")[0]
 			if utils.IsPermittedIPAddress(
 				address,
 				o.SourceConfig.PermittedSubnets,
@@ -611,8 +640,8 @@ func (o *OVirtSource) syncHostNics(
 							constants.CustomFieldArpEntryName: false,
 						},
 					},
-					Address:            ipv6,
-					Status:             &objects.IPAddressStatusActive,
+					Address:            ipv6.address,
+					Status:             ipv6.status,
 					DNSName:            utils.ReverseLookup(address),
 					AssignedObjectType: constants.ContentTypeDcimInterface,
 					AssignedObjectID:   nbNic.ID,
@@ -795,8 +824,8 @@ func (o *OVirtSource) collectHostNicsData(
 	nicName2nicID map[string]string,
 	nicID2nbNic map[string]*objects.Interface,
 	processedNicsIDs map[string]bool,
-	nicID2IPv4 map[string]string,
-	nicID2IPv6 map[string]string,
+	nicID2IPv4 map[string]hostIPData,
+	nicID2IPv6 map[string]hostIPData,
 	nicID2MAC map[string]string,
 ) error {
 	for _, nic := range nics.Slice() {
@@ -952,7 +981,11 @@ func (o *OVirtSource) collectHostNicsData(
 					mask = o.SourceConfig.DefaultIPv4MaskBits
 				}
 				ipv4Address := fmt.Sprintf("%s/%d", nicAddress, mask)
-				nicID2IPv4[nicID] = ipv4Address
+				bp4, bp4Exists := nic.BootProtocol()
+				nicID2IPv4[nicID] = hostIPData{
+					address: ipv4Address,
+					status:  ovirtBootProtocolToIPStatus(bp4, bp4Exists),
+				}
 			}
 		}
 		if nicIPv6, exists := nic.Ipv6(); exists {
@@ -967,7 +1000,11 @@ func (o *OVirtSource) collectHostNicsData(
 					mask = o.SourceConfig.DefaultIPv6MaskBits
 				}
 				ipv6Address := fmt.Sprintf("%s/%d", nicAddress, mask)
-				nicID2IPv6[nicID] = ipv6Address
+				bp6, bp6Exists := nic.Ipv6BootProtocol()
+				nicID2IPv6[nicID] = hostIPData{
+					address: ipv6Address,
+					status:  ovirtBootProtocolToIPStatus(bp6, bp6Exists),
+				}
 			}
 		}
 
@@ -1303,6 +1340,7 @@ func (o *OVirtSource) syncVMInterfaces(
 							if vmInterfaceStruct.Description == "" {
 								vmInterfaceStruct.Description = nicData.description
 							}
+							vmInterfaceStruct.Enabled = nicData.enabled
 							vmInterfaceStruct.Mode = nicData.mode
 							vmInterfaceStruct.TaggedVlans = nicData.vlans
 							vmInterfaceStruct.CustomFields = map[string]interface{}{
@@ -1469,6 +1507,7 @@ type vmNicData struct {
 	id          string
 	description string
 	mac         string
+	enabled     bool
 	mode        *objects.VMInterfaceMode
 	vlans       []*objects.Vlan
 }
@@ -1589,6 +1628,7 @@ func (o *OVirtSource) collectVMNicData(
 				id:          nicID,
 				description: nicDescription,
 				mac:         nicMAC,
+				enabled:     ovirtVMNicEnabled(nic),
 				mode:        nicMode,
 				vlans:       nicVlans,
 			})
@@ -1613,7 +1653,7 @@ func (o *OVirtSource) addVMNicInterface(
 		VM:          netboxVM,
 		Name:        nicData.name,
 		Mode:        nicData.mode,
-		Enabled:     true,
+		Enabled:     nicData.enabled,
 		TaggedVlans: nicData.vlans,
 	})
 	if err != nil {

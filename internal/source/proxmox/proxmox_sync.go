@@ -2,6 +2,8 @@ package proxmox
 
 import (
 	"fmt"
+	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -570,7 +572,7 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		return fmt.Errorf("failed to add vm: %s %s", vm.Name, err)
 	}
 
-	err = ps.syncVMNetworks(nbi, nbVM)
+	err = ps.syncVMNetworks(nbi, vm, nbVM)
 	if err != nil {
 		return fmt.Errorf("failed to sync vm's %+v networks: %s", nbVM, err)
 	}
@@ -585,9 +587,16 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 	return nil
 }
 
-func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *objects.VM) error {
-	vmIPv4Addresses := make([]*objects.IPAddress, 0)
-	vmIPv6Addresses := make([]*objects.IPAddress, 0)
+func (ps *ProxmoxSource) syncVMNetworks(
+	nbi *inventory.NetboxInventory,
+	vm *proxmox.VirtualMachine,
+	nbVM *objects.VM,
+) error {
+	netMeta := extractVMNetMeta(vm)
+	configuredIPv4 := make([]*objects.IPAddress, 0)
+	guestIPv4 := make([]*objects.IPAddress, 0)
+	configuredIPv6 := make([]*objects.IPAddress, 0)
+	guestIPv6 := make([]*objects.IPAddress, 0)
 	for _, vmNetwork := range ps.VMIfaces[nbVM.Name] {
 		if utils.FilterInterfaceName(vmNetwork.Name, ps.SourceConfig.InterfaceFilter) {
 			ps.Logger.Debugf(
@@ -625,6 +634,7 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 			}
 		}
 
+		isConfiguredNIC := netMeta.configuredMACs[vmIfaceMAC]
 		for _, ipAddress := range vmNetwork.IPAddresses {
 			if utils.IsPermittedIPAddress(
 				ipAddress.IPAddress,
@@ -636,6 +646,7 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 				if err != nil {
 					ps.Logger.Warningf(ps.Ctx, "match ip to vrf for %s: %s", ipAddress.IPAddress, err)
 				}
+				ipStatus := netMeta.ipStatus(ipAddress.IPAddressType, vmIfaceMAC, vmNetwork.Name)
 				ipAddressStruct := &objects.IPAddress{
 					NetboxObject: objects.NetboxObject{
 						Tags: ps.GetSourceTags(),
@@ -648,7 +659,7 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 					Tenant:             nbVM.Tenant,
 					AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 					AssignedObjectID:   nbVMIface.ID,
-					Status:             &objects.IPAddressStatusActive,
+					Status:             ipStatus,
 					VRF:                ipVRF,
 				}
 				nbIPAddress, err := nbi.AddIPAddress(ps.Ctx, ipAddressStruct)
@@ -663,9 +674,17 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 				}
 				switch ipAddress.IPAddressType {
 				case "ipv4":
-					vmIPv4Addresses = append(vmIPv4Addresses, nbIPAddress)
+					if isConfiguredNIC {
+						configuredIPv4 = append(configuredIPv4, nbIPAddress)
+					} else {
+						guestIPv4 = append(guestIPv4, nbIPAddress)
+					}
 				case "ipv6":
-					vmIPv6Addresses = append(vmIPv6Addresses, nbIPAddress)
+					if isConfiguredNIC {
+						configuredIPv6 = append(configuredIPv6, nbIPAddress)
+					} else {
+						guestIPv6 = append(guestIPv6, nbIPAddress)
+					}
 				default:
 					ps.Logger.Warningf(
 						ps.Ctx,
@@ -694,16 +713,16 @@ func (ps *ProxmoxSource) syncVMNetworks(nbi *inventory.NetboxInventory, nbVM *ob
 			}
 		}
 	}
-	if len(vmIPv4Addresses) > 0 || len(vmIPv6Addresses) > 0 {
-		nbVMCopy := *nbVM
-		if len(vmIPv4Addresses) > 0 {
-			nbVMCopy.PrimaryIPv4 = vmIPv4Addresses[0]
-		}
-		if len(vmIPv6Addresses) > 0 {
-			nbVMCopy.PrimaryIPv6 = vmIPv6Addresses[0]
-		}
-		_, err := nbi.AddVM(ps.Ctx, &nbVMCopy)
-		if err != nil {
+	primaryIPv4, primaryIPv6 := common.SelectPrimaryIPs(
+		append(configuredIPv4, guestIPv4...),
+		append(configuredIPv6, guestIPv6...),
+		netMeta.defaultGW4,
+		netMeta.defaultGW6,
+		ps.SourceConfig.PermittedSubnets,
+		ps.SourceConfig.IgnoredSubnets,
+	)
+	if primaryIPv4 != nil || primaryIPv6 != nil {
+		if err := common.SetPrimaryIPAddressForObject(ps.Ctx, nbi, nbVM, primaryIPv4, primaryIPv6); err != nil {
 			return fmt.Errorf("updating vm primary ip: %s", err)
 		}
 	}
@@ -794,7 +813,7 @@ func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 					return fmt.Errorf("new vm: %s", err)
 				}
 
-				err = ps.syncContainerNetworks(nbi, nbContainer)
+				err = ps.syncContainerNetworks(nbi, container, nbContainer)
 				if err != nil {
 					return fmt.Errorf("sync container networks: %s", err)
 				}
@@ -806,10 +825,14 @@ func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 
 func (ps *ProxmoxSource) syncContainerNetworks(
 	nbi *inventory.NetboxInventory,
+	container *proxmox.Container,
 	nbContainer *objects.VM,
 ) error {
-	vmIPv4Addresses := make([]*objects.IPAddress, 0)
-	vmIPv6Addresses := make([]*objects.IPAddress, 0)
+	netMeta := extractContainerNetMeta(container)
+	configuredIPv4 := make([]*objects.IPAddress, 0)
+	guestIPv4 := make([]*objects.IPAddress, 0)
+	configuredIPv6 := make([]*objects.IPAddress, 0)
+	guestIPv6 := make([]*objects.IPAddress, 0)
 	for _, containerIface := range ps.ContainerIfaces[nbContainer.Name] {
 		if utils.FilterInterfaceName(containerIface.Name, ps.SourceConfig.InterfaceFilter) {
 			ps.Logger.Debugf(
@@ -847,6 +870,7 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 			}
 		}
 
+		isConfiguredNIC := netMeta.configuredMACs[vmIfaceMAC] || netMeta.configuredNames[containerIface.Name]
 		if utils.IsPermittedIPAddress(
 			containerIface.Inet,
 			ps.SourceConfig.PermittedSubnets,
@@ -869,13 +893,17 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 					Tenant:             nbContainer.Tenant,
 					AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 					AssignedObjectID:   nbVMIface.ID,
-					Status:             &objects.IPAddressStatusActive,
+					Status:             netMeta.ipStatus("ipv4", vmIfaceMAC, containerIface.Name),
 					VRF:                ipVRF,
 				})
 				if err != nil {
 					ps.Logger.Warningf(ps.Ctx, "add ip address: %s", err)
 				} else {
-					vmIPv4Addresses = append(vmIPv4Addresses, nbIPAddress)
+					if isConfiguredNIC {
+						configuredIPv4 = append(configuredIPv4, nbIPAddress)
+					} else {
+						guestIPv4 = append(guestIPv4, nbIPAddress)
+					}
 					prefix, mask, err := utils.GetPrefixAndMaskFromIPAddress(nbIPAddress.Address)
 					if err != nil {
 						ps.Logger.Warningf(ps.Ctx, "extract prefix from ip address: %s", err)
@@ -914,31 +942,194 @@ func (ps *ProxmoxSource) syncContainerNetworks(
 					Tenant:             nbContainer.Tenant,
 					AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 					AssignedObjectID:   nbVMIface.ID,
-					Status:             &objects.IPAddressStatusActive,
+					Status:             netMeta.ipStatus("ipv6", vmIfaceMAC, containerIface.Name),
 					VRF:                ipVRF,
 				})
 				if err != nil {
 					ps.Logger.Warningf(ps.Ctx, "add ipv6 address: %s", err)
 				} else {
-					vmIPv6Addresses = append(vmIPv6Addresses, nbIPAddress)
+					if isConfiguredNIC {
+						configuredIPv6 = append(configuredIPv6, nbIPAddress)
+					} else {
+						guestIPv6 = append(guestIPv6, nbIPAddress)
+					}
 				}
 			}
 		}
 	}
-	if len(vmIPv4Addresses) > 0 || len(vmIPv6Addresses) > 0 {
-		nbContainerCopy := *nbContainer
-		if len(vmIPv4Addresses) > 0 {
-			nbContainerCopy.PrimaryIPv4 = vmIPv4Addresses[0]
-		}
-		if len(vmIPv6Addresses) > 0 {
-			nbContainerCopy.PrimaryIPv6 = vmIPv6Addresses[0]
-		}
-		_, err := nbi.AddVM(ps.Ctx, &nbContainerCopy)
-		if err != nil {
+	primaryIPv4, primaryIPv6 := common.SelectPrimaryIPs(
+		append(configuredIPv4, guestIPv4...),
+		append(configuredIPv6, guestIPv6...),
+		netMeta.defaultGW4,
+		netMeta.defaultGW6,
+		ps.SourceConfig.PermittedSubnets,
+		ps.SourceConfig.IgnoredSubnets,
+	)
+	if primaryIPv4 != nil || primaryIPv6 != nil {
+		if err := common.SetPrimaryIPAddressForObject(ps.Ctx, nbi, nbContainer, primaryIPv4, primaryIPv6); err != nil {
 			return fmt.Errorf("updating vm primary ip: %s", err)
 		}
 	}
 	return nil
+}
+
+type proxmoxNetMeta struct {
+	configuredMACs  map[string]bool
+	configuredNames map[string]bool
+	macIPv4Status   map[string]*objects.IPAddressStatus
+	macIPv6Status   map[string]*objects.IPAddressStatus
+	nameIPv4Status  map[string]*objects.IPAddressStatus
+	nameIPv6Status  map[string]*objects.IPAddressStatus
+	defaultGW4      string
+	defaultGW6      string
+}
+
+func newProxmoxNetMeta() proxmoxNetMeta {
+	return proxmoxNetMeta{
+		configuredMACs:  make(map[string]bool),
+		configuredNames: make(map[string]bool),
+		macIPv4Status:   make(map[string]*objects.IPAddressStatus),
+		macIPv6Status:   make(map[string]*objects.IPAddressStatus),
+		nameIPv4Status:  make(map[string]*objects.IPAddressStatus),
+		nameIPv6Status:  make(map[string]*objects.IPAddressStatus),
+	}
+}
+
+func (m proxmoxNetMeta) ipStatus(ipType, mac, ifaceName string) *objects.IPAddressStatus {
+	switch ipType {
+	case "ipv4":
+		if status, ok := m.macIPv4Status[mac]; ok {
+			return status
+		}
+		if status, ok := m.nameIPv4Status[ifaceName]; ok {
+			return status
+		}
+	case "ipv6":
+		if status, ok := m.macIPv6Status[mac]; ok {
+			return status
+		}
+		if status, ok := m.nameIPv6Status[ifaceName]; ok {
+			return status
+		}
+	}
+	return &objects.IPAddressStatusActive
+}
+
+func parseProxmoxKV(raw string) map[string]string {
+	kv := make(map[string]string)
+	for _, part := range strings.Split(raw, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		kv[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	return kv
+}
+
+func proxmoxIPConfigToStatus(val string) *objects.IPAddressStatus {
+	switch strings.ToLower(val) {
+	case "dhcp":
+		return &objects.IPAddressStatusDHCP
+	case "auto":
+		return &objects.IPAddressStatusSLAAC
+	default:
+		return &objects.IPAddressStatusActive
+	}
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func extractVMNetMeta(vm *proxmox.VirtualMachine) proxmoxNetMeta {
+	meta := newProxmoxNetMeta()
+	if vm == nil || vm.VirtualMachineConfig == nil {
+		return meta
+	}
+	cfg := vm.VirtualMachineConfig
+	for _, key := range sortedKeys(cfg.IPConfigs) {
+		kv := parseProxmoxKV(cfg.IPConfigs[key])
+		if meta.defaultGW4 == "" && kv["gw"] != "" {
+			meta.defaultGW4 = kv["gw"]
+		}
+		if meta.defaultGW6 == "" && kv["gw6"] != "" {
+			meta.defaultGW6 = kv["gw6"]
+		}
+	}
+	for _, netKey := range sortedKeys(cfg.Nets) {
+		kv := parseProxmoxKV(cfg.Nets[netKey])
+		var mac string
+		for _, v := range kv {
+			if _, err := net.ParseMAC(v); err == nil {
+				mac = strings.ToUpper(v)
+				break
+			}
+		}
+		if mac == "" {
+			continue
+		}
+		meta.configuredMACs[mac] = true
+		idx := strings.TrimPrefix(netKey, "net")
+		if ipCfgRaw, ok := cfg.IPConfigs["ipconfig"+idx]; ok {
+			ipKV := parseProxmoxKV(ipCfgRaw)
+			if v, ok := ipKV["ip"]; ok {
+				meta.macIPv4Status[mac] = proxmoxIPConfigToStatus(v)
+			}
+			if v, ok := ipKV["ip6"]; ok {
+				meta.macIPv6Status[mac] = proxmoxIPConfigToStatus(v)
+			}
+		}
+	}
+	return meta
+}
+
+func extractContainerNetMeta(container *proxmox.Container) proxmoxNetMeta {
+	meta := newProxmoxNetMeta()
+	if container == nil || container.ContainerConfig == nil {
+		return meta
+	}
+	for _, netKey := range sortedKeys(container.ContainerConfig.Nets) {
+		kv := parseProxmoxKV(container.ContainerConfig.Nets[netKey])
+		mac := strings.ToUpper(kv["hwaddr"])
+		ifaceName := kv["name"]
+		if mac != "" {
+			meta.configuredMACs[mac] = true
+		}
+		if ifaceName != "" {
+			meta.configuredNames[ifaceName] = true
+		}
+		if v, ok := kv["ip"]; ok {
+			status := proxmoxIPConfigToStatus(v)
+			if mac != "" {
+				meta.macIPv4Status[mac] = status
+			}
+			if ifaceName != "" {
+				meta.nameIPv4Status[ifaceName] = status
+			}
+		}
+		if v, ok := kv["ip6"]; ok {
+			status := proxmoxIPConfigToStatus(v)
+			if mac != "" {
+				meta.macIPv6Status[mac] = status
+			}
+			if ifaceName != "" {
+				meta.nameIPv6Status[ifaceName] = status
+			}
+		}
+		if meta.defaultGW4 == "" && kv["gw"] != "" {
+			meta.defaultGW4 = kv["gw"]
+		}
+		if meta.defaultGW6 == "" && kv["gw6"] != "" {
+			meta.defaultGW6 = kv["gw6"]
+		}
+	}
+	return meta
 }
 
 func proxmoxOSTypeToPlatformName(osType string) string {

@@ -764,3 +764,111 @@ func TestMatchVlanToGroup_EmptyDefault_NilRelations(t *testing.T) {
 		t.Fatal("expected non-nil vlan group (default site group)")
 	}
 }
+
+func TestSelectPrimaryIPs(t *testing.T) {
+	t.Parallel()
+
+	ip := func(addr string, status *objects.IPAddressStatus) *objects.IPAddress {
+		return &objects.IPAddress{Address: addr, Status: status}
+	}
+
+	tests := []struct {
+		name             string
+		ipv4             []*objects.IPAddress
+		ipv6             []*objects.IPAddress
+		gw4              string
+		gw6              string
+		permittedSubnets []string
+		ignoredSubnets   []string
+		wantIPv4         string
+		wantIPv6         string
+	}{
+		{
+			name: "prefers default gateway subnet over earlier addresses",
+			ipv4: []*objects.IPAddress{
+				ip("172.17.0.1/16", &objects.IPAddressStatusActive),
+				ip("10.0.0.5/24", &objects.IPAddressStatusActive),
+			},
+			ipv6: []*objects.IPAddress{
+				ip("fd00::1/64", &objects.IPAddressStatusActive),
+				ip("2001:db8::5/64", &objects.IPAddressStatusActive),
+			},
+			gw4:      "10.0.0.1",
+			gw6:      "2001:db8::1",
+			wantIPv4: "10.0.0.5/24",
+			wantIPv6: "2001:db8::5/64",
+		},
+		{
+			name: "skips link-local and loopback addresses",
+			ipv4: []*objects.IPAddress{
+				ip("127.0.0.1/8", &objects.IPAddressStatusActive),
+				ip("169.254.1.2/16", &objects.IPAddressStatusActive),
+				ip("10.0.0.5/24", &objects.IPAddressStatusActive),
+			},
+			ipv6: []*objects.IPAddress{
+				ip("::1/128", &objects.IPAddressStatusActive),
+				ip("fe80::1/64", &objects.IPAddressStatusActive),
+				ip("2001:db8::5/64", &objects.IPAddressStatusActive),
+			},
+			wantIPv4: "10.0.0.5/24",
+			wantIPv6: "2001:db8::5/64",
+		},
+		{
+			name: "returns nil when only link-local addresses exist",
+			ipv4: []*objects.IPAddress{
+				ip("169.254.10.20/16", &objects.IPAddressStatusActive),
+			},
+			ipv6: []*objects.IPAddress{
+				ip("fe80::1%eth0/64", &objects.IPAddressStatusActive),
+			},
+			wantIPv4: "",
+			wantIPv6: "",
+		},
+		{
+			name: "respects permitted and ignored subnets",
+			ipv4: []*objects.IPAddress{
+				ip("172.17.0.1/16", &objects.IPAddressStatusActive),
+				ip("192.168.1.10/24", &objects.IPAddressStatusActive),
+				ip("10.1.2.3/24", &objects.IPAddressStatusActive),
+			},
+			permittedSubnets: []string{"10.0.0.0/8", "192.168.0.0/16"},
+			ignoredSubnets:   []string{"192.168.1.0/24"},
+			wantIPv4:         "10.1.2.3/24",
+		},
+		{
+			name: "prefers non-deprecated over deprecated address",
+			ipv6: []*objects.IPAddress{
+				ip("2001:db8::10/64", &objects.IPAddressStatusDeprecated),
+				ip("2001:db8::20/64", &objects.IPAddressStatusSLAAC),
+			},
+			wantIPv6: "2001:db8::20/64",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got4, got6 := SelectPrimaryIPs(
+				tt.ipv4,
+				tt.ipv6,
+				tt.gw4,
+				tt.gw6,
+				tt.permittedSubnets,
+				tt.ignoredSubnets,
+			)
+			var addr4, addr6 string
+			if got4 != nil {
+				addr4 = got4.Address
+			}
+			if got6 != nil {
+				addr6 = got6.Address
+			}
+			if addr4 != tt.wantIPv4 {
+				t.Errorf("SelectPrimaryIPs() ipv4 = %q, want %q", addr4, tt.wantIPv4)
+			}
+			if addr6 != tt.wantIPv6 {
+				t.Errorf("SelectPrimaryIPs() ipv6 = %q, want %q", addr6, tt.wantIPv6)
+			}
+		})
+	}
+}

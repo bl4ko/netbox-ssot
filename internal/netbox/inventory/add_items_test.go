@@ -331,10 +331,15 @@ func TestNetboxInventory_AddContactAssignment(t *testing.T) {
 	defer mockServer.Close()
 	service.MockNetboxClient.BaseURL = mockServer.URL
 
+	t.Cleanup(func() {
+		delete(MockInventory.contactAssignmentsIndex, constants.ContentTypeVirtualizationVirtualMachine)
+	})
+
 	tests := []struct {
 		name    string
 		args    *objects.ContactAssignment
 		wantErr bool
+		wantID  int
 	}{
 		{
 			name: "Existing contact assignment triggers patch",
@@ -345,6 +350,7 @@ func TestNetboxInventory_AddContactAssignment(t *testing.T) {
 				Role:      &objects.ContactRole{NetboxObject: objects.NetboxObject{ID: 1}, Name: "existing_contact_role1"},
 			},
 			wantErr: false,
+			wantID:  1,
 		},
 		{
 			name: "New content type creates new assignment index path",
@@ -354,7 +360,8 @@ func TestNetboxInventory_AddContactAssignment(t *testing.T) {
 				Contact:   &objects.Contact{NetboxObject: objects.NetboxObject{ID: 1}, Name: "existing_contact1"},
 				Role:      &objects.ContactRole{NetboxObject: objects.NetboxObject{ID: 1}, Name: "existing_contact_role1"},
 			},
-			wantErr: true,
+			wantErr: false,
+			wantID:  3,
 		},
 	}
 	for _, tt := range tests {
@@ -369,8 +376,23 @@ func TestNetboxInventory_AddContactAssignment(t *testing.T) {
 				)
 				return
 			}
-			if !tt.wantErr && got == nil {
-				t.Errorf("NetboxInventory.AddContactAssignment() returned nil")
+			if !tt.wantErr {
+				if got == nil {
+					t.Fatalf("NetboxInventory.AddContactAssignment() returned nil")
+				}
+				if got.ID != tt.wantID {
+					t.Errorf("AddContactAssignment() ID = %d, want %d", got.ID, tt.wantID)
+				}
+				indexed, ok := MockInventory.GetContactAssignment(
+					tt.args.ModelType,
+					tt.args.ObjectID,
+					tt.args.Contact.ID,
+					tt.args.Role.ID,
+				)
+				if !ok || indexed != got {
+					t.Errorf("contact assignment not indexed at (%s, %d, %d, %d)",
+						tt.args.ModelType, tt.args.ObjectID, tt.args.Contact.ID, tt.args.Role.ID)
+				}
 			}
 		})
 	}

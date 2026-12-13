@@ -714,7 +714,7 @@ func (vc *VmwareSource) syncHostVirtualNics(
 						},
 					},
 					Address:            fmt.Sprintf("%s/%d", ipv4Address, ipv4MaskBits),
-					Status:             &objects.IPAddressStatusActive,
+					Status:             vmwareHostIPv4Status(vnic.Spec.Ip),
 					DNSName:            ipv4DNS,
 					Tenant:             nbHost.Tenant,
 					AssignedObjectType: constants.ContentTypeDcimInterface,
@@ -758,7 +758,7 @@ func (vc *VmwareSource) syncHostVirtualNics(
 								},
 							},
 							Address:            fmt.Sprintf("%s/%d", ipv6Address, ipv6Mask),
-							Status:             &objects.IPAddressStatusActive,
+							Status:             vmwareHostIPv6Status(ipv6Entry),
 							Tenant:             nbHost.Tenant,
 							AssignedObjectType: constants.ContentTypeDcimInterface,
 							AssignedObjectID:   nbHostVnic.ID,
@@ -1221,78 +1221,59 @@ func (vc *VmwareSource) syncVMInterfaces(
 	}
 
 	for _, vmDevice := range vmwareVM.Config.Hardware.Device {
-		var vmEthernetCard *types.VirtualEthernetCard
-		switch v := vmDevice.(type) {
-		case *types.VirtualPCNet32:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualVmxnet3:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualVmxnet2:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualVmxnet:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualE1000e:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualE1000:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualSriovEthernetCard:
-			vmEthernetCard = &v.VirtualEthernetCard
-		case *types.VirtualEthernetCard:
-			vmEthernetCard = v
-		default:
+		vmEthernetCard := extractVirtualEthernetCard(vmDevice)
+		if vmEthernetCard == nil {
 			continue
 		}
 
-		if vmEthernetCard != nil {
-			nicIPv4Addresses, nicIPv6Addresses, collectedVMIface, macAddress, err := vc.collectVMInterfaceData(
-				nbi,
-				netboxVM,
-				vmwareVM,
-				vmEthernetCard,
-			)
-			if err != nil {
-				return err
-			}
-
-			if utils.FilterInterfaceName(collectedVMIface.Name, vc.SourceConfig.InterfaceFilter) {
-				vc.Logger.Debugf(
-					vc.Ctx,
-					"interface %s is filtered out with interfaceFilter %s",
-					collectedVMIface.Name,
-					vc.SourceConfig.InterfaceFilter,
-				)
-				continue
-			}
-
-			nbVMInterface, err := nbi.AddVMInterface(vc.Ctx, collectedVMIface)
-			if err != nil {
-				return fmt.Errorf("adding VmInterface %+v: %s", collectedVMIface, err)
-			}
-			if macAddress != "" {
-				nbMACAddress, err := common.CreateMACAddressForObjectType(
-					vc.Ctx,
-					nbi,
-					macAddress,
-					nbVMInterface,
-				)
-				if err != nil {
-					return fmt.Errorf("creating MAC address for %+v: %s", collectedVMIface, err)
-				}
-				if err = common.SetPrimaryMACForInterface(vc.Ctx, nbi, nbVMInterface, nbMACAddress); err != nil {
-					return fmt.Errorf("setting primary MAC for %+v: %s", collectedVMIface, err)
-				}
-			}
-
-			vmIPv4Addresses, vmIPv6Addresses = vc.addVMInterfaceIPs(
-				nbi,
-				netboxVM,
-				nbVMInterface,
-				nicIPv4Addresses,
-				nicIPv6Addresses,
-				vmIPv4Addresses,
-				vmIPv6Addresses,
-			)
+		nicIPv4Addresses, nicIPv6Addresses, collectedVMIface, macAddress, err := vc.collectVMInterfaceData(
+			nbi,
+			netboxVM,
+			vmwareVM,
+			vmEthernetCard,
+		)
+		if err != nil {
+			return err
 		}
+
+		if utils.FilterInterfaceName(collectedVMIface.Name, vc.SourceConfig.InterfaceFilter) {
+			vc.Logger.Debugf(
+				vc.Ctx,
+				"interface %s is filtered out with interfaceFilter %s",
+				collectedVMIface.Name,
+				vc.SourceConfig.InterfaceFilter,
+			)
+			continue
+		}
+
+		nbVMInterface, err := nbi.AddVMInterface(vc.Ctx, collectedVMIface)
+		if err != nil {
+			return fmt.Errorf("adding VmInterface %+v: %s", collectedVMIface, err)
+		}
+		if macAddress != "" {
+			nbMACAddress, err := common.CreateMACAddressForObjectType(
+				vc.Ctx,
+				nbi,
+				macAddress,
+				nbVMInterface,
+			)
+			if err != nil {
+				return fmt.Errorf("creating MAC address for %+v: %s", collectedVMIface, err)
+			}
+			if err = common.SetPrimaryMACForInterface(vc.Ctx, nbi, nbVMInterface, nbMACAddress); err != nil {
+				return fmt.Errorf("setting primary MAC for %+v: %s", collectedVMIface, err)
+			}
+		}
+
+		vmIPv4Addresses, vmIPv6Addresses = vc.addVMInterfaceIPs(
+			nbi,
+			netboxVM,
+			nbVMInterface,
+			nicIPv4Addresses,
+			nicIPv6Addresses,
+			vmIPv4Addresses,
+			vmIPv6Addresses,
+		)
 	}
 	vc.setVMPrimaryIPAddress(
 		nbi,
@@ -1305,18 +1286,66 @@ func (vc *VmwareSource) syncVMInterfaces(
 	return nil
 }
 
+type vmwareGuestIP struct {
+	address string
+	status  *objects.IPAddressStatus
+}
+
+func extractVirtualEthernetCard(vmDevice types.BaseVirtualDevice) *types.VirtualEthernetCard {
+	ethCard, ok := vmDevice.(types.BaseVirtualEthernetCard)
+	if !ok {
+		return nil
+	}
+	return ethCard.GetVirtualEthernetCard()
+}
+
+func vmwareHostIPv4Status(ipConfig *types.HostIpConfig) *objects.IPAddressStatus {
+	if ipConfig != nil && ipConfig.Dhcp {
+		return &objects.IPAddressStatusDHCP
+	}
+	return &objects.IPAddressStatusActive
+}
+
+func vmwareHostIPv6Status(ipv6 types.HostIpConfigIpV6Address) *objects.IPAddressStatus {
+	if ipv6.DadState == string(types.HostIpConfigIpV6AddressStatusDeprecated) {
+		return &objects.IPAddressStatusDeprecated
+	}
+	switch ipv6.Origin {
+	case string(types.HostIpConfigIpV6AddressConfigTypeDhcp):
+		return &objects.IPAddressStatusDHCP
+	case string(types.HostIpConfigIpV6AddressConfigTypeLinklayer):
+		return &objects.IPAddressStatusSLAAC
+	default:
+		return &objects.IPAddressStatusActive
+	}
+}
+
+func vmwareGuestIPStatus(ip types.NetIpConfigInfoIpAddress) *objects.IPAddressStatus {
+	if ip.State == string(types.NetIpConfigInfoIpAddressStatusDeprecated) {
+		return &objects.IPAddressStatusDeprecated
+	}
+	switch ip.Origin {
+	case string(types.NetIpConfigInfoIpAddressOriginDhcp):
+		return &objects.IPAddressStatusDHCP
+	case string(types.NetIpConfigInfoIpAddressOriginLinklayer):
+		return &objects.IPAddressStatusSLAAC
+	default:
+		return &objects.IPAddressStatusActive
+	}
+}
+
 func (vc *VmwareSource) collectVMInterfaceData(
 	nbi *inventory.NetboxInventory,
 	netboxVM *objects.VM,
 	vmwareVM mo.VirtualMachine,
 	vmEthernetCard *types.VirtualEthernetCard,
-) ([]string, []string, *objects.VMInterface, string, error) {
+) ([]vmwareGuestIP, []vmwareGuestIP, *objects.VMInterface, string, error) {
 	intMac := vmEthernetCard.MacAddress
 	intConnected := vmEthernetCard.Connectable.Connected
 	intDeviceBackingInfo := vmEthernetCard.Backing
 	intDeviceInfo := vmEthernetCard.DeviceInfo
-	nicIPv4Addresses := []string{}
-	nicIPv6Addresses := []string{}
+	nicIPv4Addresses := []vmwareGuestIP{}
+	nicIPv6Addresses := []vmwareGuestIP{}
 	var intMtu int
 	var intNetworkName string
 	var intNetworkPrivate bool
@@ -1395,12 +1424,16 @@ func (vc *VmwareSource) collectVMInterfaceData(
 		if guestNic.IpConfig != nil {
 			for _, intIP := range guestNic.IpConfig.IpAddress {
 				intIPAddress := fmt.Sprintf("%s/%d", intIP.IpAddress, intIP.PrefixLength)
+				guestIP := vmwareGuestIP{
+					address: intIPAddress,
+					status:  vmwareGuestIPStatus(intIP),
+				}
 				ipVersion := utils.GetIPVersion(intIP.IpAddress)
 				switch ipVersion {
 				case constants.IPv4:
-					nicIPv4Addresses = append(nicIPv4Addresses, intIPAddress)
+					nicIPv4Addresses = append(nicIPv4Addresses, guestIP)
 				case constants.IPv6:
-					nicIPv6Addresses = append(nicIPv6Addresses, intIPAddress)
+					nicIPv6Addresses = append(nicIPv6Addresses, guestIP)
 				default:
 					return nicIPv4Addresses, nicIPv6Addresses, nil, "", fmt.Errorf(
 						"unknown ip version: %s",
@@ -1471,12 +1504,13 @@ func (vc *VmwareSource) addVMInterfaceIPs(
 	nbi *inventory.NetboxInventory,
 	netboxVM *objects.VM,
 	nbVMInterface *objects.VMInterface,
-	nicIPv4Addresses []string,
-	nicIPv6Addresses []string,
+	nicIPv4Addresses []vmwareGuestIP,
+	nicIPv6Addresses []vmwareGuestIP,
 	vmIPv4Addresses []*objects.IPAddress,
 	vmIPv6Addresses []*objects.IPAddress,
 ) ([]*objects.IPAddress, []*objects.IPAddress) {
-	for _, ipv4Address := range nicIPv4Addresses {
+	for _, ipv4 := range nicIPv4Addresses {
+		ipv4Address := ipv4.address
 		if utils.IsPermittedIPAddress(
 			ipv4Address,
 			vc.SourceConfig.PermittedSubnets,
@@ -1495,6 +1529,7 @@ func (vc *VmwareSource) addVMInterfaceIPs(
 					},
 				},
 				Address:            ipv4Address,
+				Status:             ipv4.status,
 				DNSName:            utils.ReverseLookup(ipv4Address),
 				AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 				AssignedObjectID:   nbVMInterface.ID,
@@ -1523,7 +1558,8 @@ func (vc *VmwareSource) addVMInterfaceIPs(
 		}
 	}
 
-	for _, ipv6Address := range nicIPv6Addresses {
+	for _, ipv6 := range nicIPv6Addresses {
+		ipv6Address := ipv6.address
 		if utils.IsPermittedIPAddress(
 			ipv6Address,
 			vc.SourceConfig.PermittedSubnets,
@@ -1542,6 +1578,7 @@ func (vc *VmwareSource) addVMInterfaceIPs(
 					},
 				},
 				Address:            ipv6Address,
+				Status:             ipv6.status,
 				DNSName:            utils.ReverseLookup(ipv6Address),
 				AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
 				AssignedObjectID:   nbVMInterface.ID,
@@ -1578,32 +1615,23 @@ func (vc *VmwareSource) setVMPrimaryIPAddress(
 	vmIPv4Addresses []*objects.IPAddress,
 	vmIPv6Addresses []*objects.IPAddress,
 ) {
-	if len(vmIPv4Addresses) > 0 || len(vmIPv6Addresses) > 0 {
-		var vmIPv4PrimaryAddress *objects.IPAddress
-		for _, addr := range vmIPv4Addresses {
-			if vmIPv4PrimaryAddress == nil ||
-				utils.SubnetContainsIPAddress(vmDefaultGatewayIpv4, addr.Address) {
-				vmIPv4PrimaryAddress = addr
-			}
-		}
-		var vmIPv6PrimaryAddress *objects.IPAddress
-		for _, addr := range vmIPv6Addresses {
-			if vmIPv6PrimaryAddress == nil ||
-				utils.SubnetContainsIPAddress(vmDefaultGatewayIpv6, addr.Address) {
-				vmIPv6PrimaryAddress = addr
-			}
-		}
-		if vmIPv6PrimaryAddress != nil && vmIPv4PrimaryAddress != nil &&
-			strings.HasPrefix(vmIPv6PrimaryAddress.Address, "fe80:") {
-			vmIPv6PrimaryAddress = nil
-		}
-		newNetboxVM := *netboxVM
-		newNetboxVM.PrimaryIPv4 = vmIPv4PrimaryAddress
-		newNetboxVM.PrimaryIPv6 = vmIPv6PrimaryAddress
-		_, err := nbi.AddVM(vc.Ctx, &newNetboxVM)
-		if err != nil {
-			vc.Logger.Warningf(vc.Ctx, "updating vm's primary ip: %s", err)
-		}
+	vmIPv4PrimaryAddress, vmIPv6PrimaryAddress := common.SelectPrimaryIPs(
+		vmIPv4Addresses,
+		vmIPv6Addresses,
+		vmDefaultGatewayIpv4,
+		vmDefaultGatewayIpv6,
+		vc.SourceConfig.PermittedSubnets,
+		vc.SourceConfig.IgnoredSubnets,
+	)
+	if vmIPv4PrimaryAddress == nil && vmIPv6PrimaryAddress == nil {
+		return
+	}
+	newNetboxVM := *netboxVM
+	newNetboxVM.PrimaryIPv4 = vmIPv4PrimaryAddress
+	newNetboxVM.PrimaryIPv6 = vmIPv6PrimaryAddress
+	_, err := nbi.AddVM(vc.Ctx, &newNetboxVM)
+	if err != nil {
+		vc.Logger.Warningf(vc.Ctx, "updating vm's primary ip: %s", err)
 	}
 }
 
