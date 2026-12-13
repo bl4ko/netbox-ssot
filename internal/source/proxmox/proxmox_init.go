@@ -103,6 +103,9 @@ func (ps *ProxmoxSource) initContainers(ctx context.Context, node *proxmox.Node)
 
 	ps.Containers[node.Name] = make([]*proxmox.Container, 0, len(containers))
 	for _, container := range containers {
+		if detailed, err := node.Container(ctx, int(container.VMID)); err == nil { //nolint:gosec // VMID fits in int
+			container = detailed
+		}
 		ps.Containers[node.Name] = append(ps.Containers[node.Name], container)
 		ifaces, _ := container.Interfaces(ctx)
 		ps.ContainerIfaces[container.Name] = make([]*proxmox.ContainerInterface, 0, len(ifaces))
