@@ -19,7 +19,10 @@ const (
 	ERROR
 )
 
-const logCallDepth = 2
+const (
+	logCallDepth = 2
+	logFilePerm  = 0o600
+)
 
 type Logger struct {
 	*log.Logger
@@ -31,7 +34,7 @@ func New(dest string, logLevel int) (*Logger, error) {
 	if dest == "" {
 		output = os.Stdout
 	} else {
-		file, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		file, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, logFilePerm)
 		if err != nil {
 			return nil, err
 		}
