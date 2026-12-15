@@ -92,7 +92,7 @@ func main() {
 		runs = append(runs, sourceRun{ctx: sourceCtx, name: sourceConfig.Name, source: src})
 	}
 	encounteredErrors := runSources(runs, ssotLogger, netboxInventory)
-	successfullRun := len(encounteredErrors) == 0
+	successfullRun := len(encounteredErrors) == 0 && !netboxInventory.IsIncomplete()
 
 	if successfullRun {
 		ssotLogger.Info(mainCtx, "Cleaning up orphaned objects...")

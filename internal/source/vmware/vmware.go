@@ -95,7 +95,8 @@ func (vc *VmwareSource) Init() error {
 		return fmt.Errorf("failed parsing url for %s with error %s", vc.SourceConfig.Hostname, err)
 	}
 
-	soapClient := soap.NewClient(url, !vc.SourceConfig.ValidateCert)
+	insecure := !vc.SourceConfig.ValidateCert && vc.CAFile == ""
+	soapClient := soap.NewClient(url, insecure)
 	if vc.CAFile != "" {
 		err = soapClient.SetRootCAs(vc.CAFile)
 		if err != nil {

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -23,7 +24,7 @@ func TestValidonfig(t *testing.T) {
 			Hostname:               "netbox.example.com",
 			HTTPScheme:             "https",
 			Port:                   666,
-			ValidateCert:           false,
+			ValidateCert:           true,
 			Timeout:                constants.DefaultAPITimeout,
 			Tag:                    constants.SsotTagName,
 			TagColor:               constants.SsotTagColor,
@@ -61,6 +62,7 @@ func TestValidonfig(t *testing.T) {
 					"fd00::/8",
 				},
 				CollectArpData: true,
+				ValidateCert:   true,
 				TagColor:       constants.SourceTagColorMap[constants.PaloAlto],
 				Tag:            "Source: paloalto",
 				VlanSiteRelations: utils.RegexRelations{
@@ -87,7 +89,7 @@ func TestValidonfig(t *testing.T) {
 				IgnoredSubnets: []string{
 					"172.16.0.0/12",
 				},
-				ValidateCert: false,
+				ValidateCert: true,
 				Tag:          "Source: prodolvm",
 				TagColor:     "aa1409",
 				ClusterSiteRelations: utils.RegexRelations{
@@ -404,4 +406,118 @@ func TestParseConfigInvalidConfigs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateCertDefaultsAndSSHFiles(t *testing.T) {
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "ca.pem")
+	knownHosts := filepath.Join(dir, "known_hosts")
+	sshConfig := filepath.Join(dir, "ssh_config")
+	const testFilePerm = 0o600
+	for _, p := range []string{caFile, knownHosts, sshConfig} {
+		if err := os.WriteFile(p, []byte("placeholder\n"), testFilePerm); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+	}
+
+	writeCfg := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), testFilePerm); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return p
+	}
+
+	t.Run("defaults validateCert true and accepts explicit false without caFile", func(t *testing.T) {
+		p := writeCfg("explicit.yaml", fmt.Sprintf(`
+netbox:
+  apiToken: tok
+  hostname: nb.example.com
+  validateCert: false
+source:
+  - name: r1
+    type: ios-xe
+    hostname: r1.example.com
+    username: admin
+    password: secret
+    knownHostsFile: %q
+    sshConfigFile: %q
+  - name: r2
+    type: ios-xe
+    hostname: r2.example.com
+    username: admin
+    password: secret
+    validateCert: false
+`, knownHosts, sshConfig))
+		cfg, err := ParseConfig(p)
+		if err != nil {
+			t.Fatalf("ParseConfig() error = %v", err)
+		}
+		if cfg.Netbox.ValidateCert {
+			t.Errorf("netbox.ValidateCert = true, want false")
+		}
+		if !cfg.Sources[0].ValidateCert {
+			t.Errorf("r1.ValidateCert = false, want default true")
+		}
+		if cfg.Sources[0].KnownHostsFile != knownHosts || cfg.Sources[0].SSHConfigFile != sshConfig {
+			t.Errorf("unexpected SSH file paths: %+v", cfg.Sources[0])
+		}
+		if cfg.Sources[1].ValidateCert {
+			t.Errorf("r2.ValidateCert = true, want explicit false")
+		}
+	})
+
+	t.Run("rejects netbox caFile with validateCert false", func(t *testing.T) {
+		p := writeCfg("nb-conflict.yaml", fmt.Sprintf(`
+netbox:
+  apiToken: tok
+  hostname: nb.example.com
+  validateCert: false
+  caFile: %q
+`, caFile))
+		_, err := ParseConfig(p)
+		if err == nil || !strings.Contains(err.Error(), "netbox.caFile") {
+			t.Fatalf("expected netbox.caFile conflict error, got %v", err)
+		}
+	})
+
+	t.Run("rejects source caFile with validateCert false", func(t *testing.T) {
+		p := writeCfg("src-conflict.yaml", fmt.Sprintf(`
+netbox:
+  apiToken: tok
+  hostname: nb.example.com
+source:
+  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    username: root@pam
+    password: secret
+    validateCert: false
+    caFile: %q
+`, caFile))
+		_, err := ParseConfig(p)
+		if err == nil || !strings.Contains(err.Error(), "pve.caFile") {
+			t.Fatalf("expected pve.caFile conflict error, got %v", err)
+		}
+	})
+
+	t.Run("rejects unreadable knownHostsFile", func(t *testing.T) {
+		p := writeCfg("bad-kh.yaml", `
+netbox:
+  apiToken: tok
+  hostname: nb.example.com
+source:
+  - name: r1
+    type: ios-xe
+    hostname: r1.example.com
+    username: admin
+    password: secret
+    knownHostsFile: /nonexistent/known_hosts
+`)
+		_, err := ParseConfig(p)
+		if err == nil || !strings.Contains(err.Error(), "r1.knownHostsFile") {
+			t.Fatalf("expected r1.knownHostsFile error, got %v", err)
+		}
+	})
 }

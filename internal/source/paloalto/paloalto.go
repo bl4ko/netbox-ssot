@@ -48,7 +48,7 @@ func (pas *PaloAltoSource) Init() error {
 		Username:          pas.SourceConfig.Username,
 		Password:          pas.SourceConfig.Password,
 		Logging:           pango.LogAction | pango.LogOp,
-		VerifyCertificate: pas.SourceConfig.ValidateCert,
+		VerifyCertificate: pas.SourceConfig.ValidateCert || pas.CAFile != "",
 		Port:              uint(pas.SourceConfig.Port),
 		Timeout:           constants.DefaultAPITimeout,
 		Protocol:          string(pas.SourceConfig.HTTPScheme),

@@ -62,20 +62,29 @@ func (ds *DnacSource) initDevices(c *dnac.Client) error {
 	for _, device := range allDevices {
 		ds.Devices[device.ID] = device
 		ds.DeviceID2isMissingPrimaryIP.Store(device.ID, true)
-		ds.initVlansForDevice(c, device.ID)
+		if err := ds.initVlansForDevice(c, device.ID); err != nil {
+			return fmt.Errorf("init vlans for device %s: %w", device.ID, err)
+		}
 	}
 	return nil
 }
 
-func (ds *DnacSource) initVlansForDevice(c *dnac.Client, deviceID string) {
-	vlans, _, _ := c.Devices.GetDeviceInterfaceVLANs(deviceID, nil)
-	if vlans != nil {
+func (ds *DnacSource) initVlansForDevice(c *dnac.Client, deviceID string) error {
+	vlans, response, err := c.Devices.GetDeviceInterfaceVLANs(deviceID, nil)
+	if err != nil {
+		return fmt.Errorf("get device interface vlans: %w", err)
+	}
+	if response != nil && response.StatusCode() != http.StatusOK {
+		return fmt.Errorf("get device interface vlans status %d: %s", response.StatusCode(), response.String())
+	}
+	if vlans != nil && vlans.Response != nil {
 		for _, vlan := range *vlans.Response {
 			if vlan.VLANNumber != nil {
 				ds.Vlans[*vlan.VLANNumber] = vlan
 			}
 		}
 	}
+	return nil
 }
 
 func (ds *DnacSource) initInterfaces(c *dnac.Client) error {
@@ -124,10 +133,19 @@ func (ds *DnacSource) initMemberships(c *dnac.Client) error {
 	ds.Device2Site = make(map[string]string)
 	for _, site := range ds.Sites {
 		for {
-			membershipResp, _, _ := c.Sites.GetMembership(
+			membershipResp, response, err := c.Sites.GetMembership(
 				site.ID,
 				&dnac.GetMembershipQueryParams{Offset: float64(offset), Limit: float64(limit)},
 			)
+			if err != nil {
+				return fmt.Errorf("get site %s membership: %w", site.ID, err)
+			}
+			if response != nil && response.StatusCode() != http.StatusOK {
+				return fmt.Errorf("get site %s membership status %d: %s", site.ID, response.StatusCode(), response.String())
+			}
+			if membershipResp == nil || membershipResp.Device == nil {
+				break
+			}
 			if len(*membershipResp.Device) > 0 {
 				deviceResponses := *membershipResp.Device
 				for _, deviceResponse := range deviceResponses {

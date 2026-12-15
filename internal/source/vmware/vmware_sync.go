@@ -27,14 +27,15 @@ func (vc *VmwareSource) syncTags(nbi *inventory.NetboxInventory) error {
 			} else {
 				description = "Tag synced from vmware"
 			}
-			nbTag, err := nbi.AddTag(vc.Ctx, &objects.Tag{
+			nbTag, err := nbi.AddExternalTag(vc.Ctx, &objects.Tag{
 				Name:        tag.Name,
 				Slug:        utils.Slugify(tag.Name),
 				Color:       constants.ColorGreen,
 				Description: description,
 			})
 			if err != nil {
-				return fmt.Errorf("add tag %+v: %s", tag, err)
+				vc.Logger.Warningf(vc.Ctx, "skipping external tag %q: %s", tag.Name, err)
+				continue
 			}
 			objectNames2NBTags[objectName] = append(objectNames2NBTags[objectName], nbTag)
 		}

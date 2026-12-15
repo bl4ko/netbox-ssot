@@ -5,8 +5,17 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"testing"
 
+	"github.com/bl4ko/netbox-ssot/internal/constants"
+	"github.com/bl4ko/netbox-ssot/internal/logger"
+	"github.com/bl4ko/netbox-ssot/internal/netbox/inventory"
+	"github.com/bl4ko/netbox-ssot/internal/netbox/objects"
+	"github.com/bl4ko/netbox-ssot/internal/netbox/service"
+	"github.com/bl4ko/netbox-ssot/internal/parser"
+	"github.com/bl4ko/netbox-ssot/internal/source/common"
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/image/v2/images"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
@@ -205,5 +214,65 @@ func TestInitSubnets(t *testing.T) {
 	}
 	if len(oss.Subnets) != 1 || oss.Subnets[0].CIDR != "10.20.0.0/22" {
 		t.Fatalf("Subnets = %+v, want single subnet 10.20.0.0/22", oss.Subnets)
+	}
+}
+
+func TestSyncReturnsErrorWithContinueOnError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `{"detail":"netbox unavailable"}`)
+	}))
+	defer srv.Close()
+
+	parsed, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil {
+		t.Fatalf("parse port: %v", err)
+	}
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatalf("logger: %v", err)
+	}
+	ctx := context.WithValue(context.Background(), constants.CtxSourceKey, "openstack-test")
+	nbi := inventory.NewNetboxInventory(ctx, l, &parser.NetboxConfig{
+		HTTPScheme: "http",
+		Hostname:   parsed.Hostname(),
+		Port:       port,
+		APIToken:   "tok",
+		Timeout:    constants.DefaultAPITimeout,
+	}, false)
+	api, err := service.NewNetboxClient(
+		l,
+		srv.URL,
+		"tok",
+		false,
+		constants.DefaultAPITimeout,
+		"",
+		false,
+	)
+	if err != nil {
+		t.Fatalf("NewNetboxClient: %v", err)
+	}
+	nbi.NetboxAPI = api
+	nbi.SsotTag = &objects.Tag{ID: 1, Name: constants.SsotTagName, Slug: constants.SsotTagName}
+
+	oss := &Source{
+		Config: common.Config{
+			Logger:        l,
+			Ctx:           ctx,
+			SourceConfig:  &parser.SourceConfig{Name: "openstack-test", ContinueOnError: true},
+			SourceNameTag: &objects.Tag{Name: "Source: openstack-test", Slug: "source-openstack-test"},
+			SourceTypeTag: &objects.Tag{Name: "openstack", Slug: "openstack"},
+		},
+		Servers: []Server{{ID: "srv-1", Name: "vm-1"}},
+	}
+
+	if err := oss.Sync(nbi); err == nil {
+		t.Fatalf("Sync() = nil, want non-nil error when ContinueOnError is true and sub-sync fails")
 	}
 }

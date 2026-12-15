@@ -132,12 +132,14 @@ func (oss *Source) syncServers(nbi *inventory.NetboxInventory) error {
 
 		err = oss.syncVMVolumes(nbi, nbVM, &server)
 		if err != nil {
-			oss.Logger.Errorf(oss.Ctx, "Error syncing volumes for VM %s: %v", nbVM.Name, err)
+			nbi.MarkIncomplete(oss.Ctx, fmt.Sprintf("openstack volumes for %s: %v", nbVM.Name, err))
+			return fmt.Errorf("error syncing volumes for VM %s: %w", nbVM.Name, err)
 		}
 
 		err = oss.syncVMInterfaces(nbi, nbVM, &server)
 		if err != nil {
-			oss.Logger.Errorf(oss.Ctx, "Error syncing interfaces for VM %s: %v", nbVM.Name, err)
+			nbi.MarkIncomplete(oss.Ctx, fmt.Sprintf("openstack interfaces for %s: %v", nbVM.Name, err))
+			return fmt.Errorf("error syncing interfaces for VM %s: %w", nbVM.Name, err)
 		}
 	}
 

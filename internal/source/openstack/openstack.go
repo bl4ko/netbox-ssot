@@ -2,9 +2,7 @@ package openstack
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -155,11 +153,10 @@ func (oss *Source) Init() error {
 		domains.projectDomainID,
 	)
 
-	tlsConfig := &tls.Config{
-		InsecureSkipVerify: !oss.SourceConfig.ValidateCert,
+	httpClient, err := utils.NewHTTPClient(oss.SourceConfig.ValidateCert, oss.SourceConfig.CAFile)
+	if err != nil {
+		return fmt.Errorf("error creating OpenStack HTTP client: %s", err)
 	}
-	transport := &http.Transport{TLSClientConfig: tlsConfig}
-	httpClient := &http.Client{Transport: transport}
 
 	provider, err := openstack.NewClient(opts.IdentityEndpoint)
 	if err != nil {
@@ -239,6 +236,7 @@ func (oss *Source) Sync(nbi *inventory.NetboxInventory) error {
 	syncFunctions := []func(*inventory.NetboxInventory) error{
 		oss.syncServers,
 	}
+	var encounteredErrors []error
 	for _, syncFunc := range syncFunctions {
 		startTime := time.Now()
 		funcName := utils.ExtractFunctionNameWithTrimPrefix(syncFunc, "sync")
@@ -251,6 +249,7 @@ func (oss *Source) Sync(nbi *inventory.NetboxInventory) error {
 					funcName,
 					err,
 				)
+				encounteredErrors = append(encounteredErrors, fmt.Errorf("%s: %w", funcName, err))
 			} else {
 				return err
 			}
@@ -263,6 +262,9 @@ func (oss *Source) Sync(nbi *inventory.NetboxInventory) error {
 				duration.Seconds(),
 			)
 		}
+	}
+	if len(encounteredErrors) > 0 {
+		return fmt.Errorf("encountered %d errors during sync: %v", len(encounteredErrors), encounteredErrors)
 	}
 	return nil
 }
