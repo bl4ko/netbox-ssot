@@ -11,6 +11,9 @@ import (
 )
 
 func (nbi *NetboxInventory) DeleteOrphans(hard bool) error {
+	if nbi.IsIncomplete() {
+		return fmt.Errorf("refusing to delete orphans: inventory sync was incomplete")
+	}
 	for i := 0; i < len(nbi.OrphanManager.OrphanObjectPriority); i++ {
 		deleteTypeStr := "soft"
 		if hard {

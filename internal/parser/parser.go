@@ -124,6 +124,8 @@ type SourceConfig struct {
 	InterfaceFilter     string               `yaml:"interfaceFilter"`
 	CollectArpData      bool                 `yaml:"collectArpData"`
 	CAFile              string               `yaml:"caFile"`
+	KnownHostsFile      string               `yaml:"knownHostsFile"`
+	SSHConfigFile       string               `yaml:"sshConfigFile"`
 	IgnoreAssetTags     bool                 `yaml:"ignoreAssetTags"`
 	IgnoreSerialNumbers bool                 `yaml:"ignoreSerialNumbers"`
 	IgnoreVMTemplates   bool                 `yaml:"ignoreVMTemplates"`
@@ -186,6 +188,8 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		InterfaceFilter                 string               `yaml:"interfaceFilter"`
 		CollectArpData                  bool                 `yaml:"collectArpData"`
 		CAFile                          string               `yaml:"caFile"`
+		KnownHostsFile                  string               `yaml:"knownHostsFile"`
+		SSHConfigFile                   string               `yaml:"sshConfigFile"`
 		IgnoreSerialNumbers             bool                 `yaml:"ignoreSerialNumbers"`
 		IgnoreAssetTags                 bool                 `yaml:"ignoreAssetTags"`
 		IgnoreVMTemplates               bool                 `yaml:"ignoreVMTemplates"`
@@ -224,7 +228,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		ClusterType                     string               `yaml:"clusterType"`
 		ClusterGroupName                string               `yaml:"clusterGroupName"`
 	}
-	rawMarshal := realSourceConfig{}
+	rawMarshal := realSourceConfig{ValidateCert: true}
 	if err := unmarshal(&rawMarshal); err != nil {
 		return err
 	}
@@ -246,6 +250,8 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	sc.InterfaceFilter = rawMarshal.InterfaceFilter
 	sc.CollectArpData = rawMarshal.CollectArpData
 	sc.CAFile = rawMarshal.CAFile
+	sc.KnownHostsFile = rawMarshal.KnownHostsFile
+	sc.SSHConfigFile = rawMarshal.SSHConfigFile
 	sc.IgnoreSerialNumbers = rawMarshal.IgnoreSerialNumbers
 	sc.IgnoreAssetTags = rawMarshal.IgnoreAssetTags
 	sc.IgnoreVMTemplates = rawMarshal.IgnoreVMTemplates
@@ -514,6 +520,9 @@ func validateNetboxConfig(config *Config) error {
 		}
 	}
 	if config.Netbox.CAFile != "" {
+		if !config.Netbox.ValidateCert {
+			return fmt.Errorf("netbox.caFile: cannot be set when validateCert is false")
+		}
 		_, err := os.ReadFile(config.Netbox.CAFile)
 		if err != nil {
 			return fmt.Errorf("netbox.caFile: %s", err)
@@ -594,8 +603,21 @@ func validateSourceConfig(config *Config) error {
 			externalSource.TagColor = constants.SourceTagColorMap[externalSource.Type]
 		}
 		if externalSource.CAFile != "" {
+			if !externalSource.ValidateCert {
+				return fmt.Errorf("%s.caFile: cannot be set when validateCert is false", externalSourceStr)
+			}
 			if _, err := os.ReadFile(externalSource.CAFile); err != nil {
 				return fmt.Errorf("%s.caFile: %s", externalSourceStr, err)
+			}
+		}
+		if externalSource.KnownHostsFile != "" {
+			if _, err := os.ReadFile(externalSource.KnownHostsFile); err != nil {
+				return fmt.Errorf("%s.knownHostsFile: %s", externalSourceStr, err)
+			}
+		}
+		if externalSource.SSHConfigFile != "" {
+			if _, err := os.ReadFile(externalSource.SSHConfigFile); err != nil {
+				return fmt.Errorf("%s.sshConfigFile: %s", externalSourceStr, err)
 			}
 		}
 		if len(externalSource.IgnoredSubnets) > 0 {
@@ -644,6 +666,7 @@ func ParseConfig(configFilename string) (*Config, error) {
 		Netbox: &NetboxConfig{
 			HTTPScheme:    "https",
 			Port:          constants.HTTPSDefaultPort,
+			ValidateCert:  true,
 			Timeout:       constants.DefaultAPITimeout,
 			RemoveOrphans: true,
 		},

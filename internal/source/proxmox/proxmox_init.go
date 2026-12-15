@@ -3,9 +3,20 @@ package proxmox
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/luthermonson/go-proxmox"
 )
+
+func isExpectedGuestAgentError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not running") ||
+		strings.Contains(msg, "guest agent") ||
+		strings.Contains(msg, "no qemu guest agent")
+}
 
 func (ps *ProxmoxSource) initCluster(ctx context.Context, c *proxmox.Client) error {
 	cluster, err := c.Cluster(ctx)
@@ -88,7 +99,10 @@ func (ps *ProxmoxSource) initNodeVMs(ctx context.Context, node *proxmox.Node) er
 
 		ps.Vms[node.Name] = append(ps.Vms[node.Name], vmconfig)
 
-		ifaces, _ := vm.AgentGetNetworkIFaces(ctx)
+		ifaces, err := vm.AgentGetNetworkIFaces(ctx)
+		if err != nil && !isExpectedGuestAgentError(err) {
+			return fmt.Errorf("init vm %s network interfaces: %w", vm.Name, err)
+		}
 		ps.VMIfaces[vm.Name] = make([]*proxmox.AgentNetworkIface, 0, len(ifaces))
 		ps.VMIfaces[vm.Name] = append(ps.VMIfaces[vm.Name], ifaces...)
 	}
@@ -107,7 +121,10 @@ func (ps *ProxmoxSource) initContainers(ctx context.Context, node *proxmox.Node)
 			container = detailed
 		}
 		ps.Containers[node.Name] = append(ps.Containers[node.Name], container)
-		ifaces, _ := container.Interfaces(ctx)
+		ifaces, err := container.Interfaces(ctx)
+		if err != nil && !isExpectedGuestAgentError(err) {
+			return fmt.Errorf("init container %s network interfaces: %w", container.Name, err)
+		}
 		ps.ContainerIfaces[container.Name] = make([]*proxmox.ContainerInterface, 0, len(ifaces))
 		ps.ContainerIfaces[container.Name] = append(ps.ContainerIfaces[container.Name], ifaces...)
 	}

@@ -12,6 +12,12 @@ func (fmcs *FMCSource) initObjects(c *client.FMCClient) error {
 		return fmt.Errorf("init domains: %s", err)
 	}
 
+	fmcs.Devices = make(map[string]*client.DeviceInfo)
+	fmcs.DevicePhysicalIfaces = make(map[string][]*client.PhysicalInterfaceInfo)
+	fmcs.DeviceVlanIfaces = make(map[string][]*client.VLANInterfaceInfo)
+	fmcs.DeviceEtherChannelIfaces = make(map[string][]*client.EtherChannelInterfaceInfo)
+	fmcs.DeviceSubIfaces = make(map[string][]*client.SubInterfaceInfo)
+
 	for _, domain := range domains {
 		if err := fmcs.initDevices(c, domain); err != nil {
 			return fmt.Errorf("init devices: %s", err)
@@ -42,7 +48,9 @@ func (fmcs *FMCSource) initDevices(c *client.FMCClient, domain client.Domain) er
 	}
 	fmcs.Logger.Debugf(fmcs.Ctx, "Received devices %v", devices)
 
-	fmcs.Devices = make(map[string]*client.DeviceInfo, len(devices))
+	if fmcs.Devices == nil {
+		fmcs.Devices = make(map[string]*client.DeviceInfo, len(devices))
+	}
 	for _, device := range devices {
 		deviceInfo, err := c.GetDeviceInfo(domain.UUID, device.ID)
 		if err != nil {
@@ -90,7 +98,9 @@ func (fmcs *FMCSource) initDevicePhysicalInterfaces(
 	if err != nil {
 		return fmt.Errorf("error getting physical interfaces: %s", err)
 	}
-	fmcs.DevicePhysicalIfaces = make(map[string][]*client.PhysicalInterfaceInfo, len(pIfaces))
+	if fmcs.DevicePhysicalIfaces == nil {
+		fmcs.DevicePhysicalIfaces = make(map[string][]*client.PhysicalInterfaceInfo)
+	}
 	for _, pInterface := range pIfaces {
 		pIfaceInfo, err := c.GetPhysicalInterfaceInfo(domain.UUID, device.ID, pInterface.ID)
 		if err != nil {
@@ -113,7 +123,9 @@ func (fmcs *FMCSource) initDeviceVLANInterfaces(
 	if err != nil {
 		return fmt.Errorf("error getting vlan interfaces: %s", err)
 	}
-	fmcs.DeviceVlanIfaces = make(map[string][]*client.VLANInterfaceInfo, len(vlanIfaces))
+	if fmcs.DeviceVlanIfaces == nil {
+		fmcs.DeviceVlanIfaces = make(map[string][]*client.VLANInterfaceInfo)
+	}
 	for _, vlanIface := range vlanIfaces {
 		vlanIfaceInfo, err := c.GetVLANInterfaceInfo(domain.UUID, device.ID, vlanIface.ID)
 		if err != nil {
@@ -133,10 +145,9 @@ func (fmcs *FMCSource) initDeviceEtherChannelInterfaces(
 	if err != nil {
 		return fmt.Errorf("error getting etherchannel interfaces: %s", err)
 	}
-	fmcs.DeviceEtherChannelIfaces = make(
-		map[string][]*client.EtherChannelInterfaceInfo,
-		len(etherChannelIfaces),
-	)
+	if fmcs.DeviceEtherChannelIfaces == nil {
+		fmcs.DeviceEtherChannelIfaces = make(map[string][]*client.EtherChannelInterfaceInfo)
+	}
 	for _, etherChannelIface := range etherChannelIfaces {
 		etherChannelIfaceInfo, err := c.GetEtherChannelInterfaceInfo(
 			domain.UUID,
@@ -163,10 +174,9 @@ func (fmcs *FMCSource) initDeviceSubInterfaces(
 	if err != nil {
 		return fmt.Errorf("error getting subinterfaces: %s", err)
 	}
-	fmcs.DeviceSubIfaces = make(
-		map[string][]*client.SubInterfaceInfo,
-		len(subInterfaces),
-	)
+	if fmcs.DeviceSubIfaces == nil {
+		fmcs.DeviceSubIfaces = make(map[string][]*client.SubInterfaceInfo)
+	}
 	for _, subInterface := range subInterfaces {
 		subInterfaceInfo, err := c.GetSubInterfaceInfo(
 			domain.UUID,

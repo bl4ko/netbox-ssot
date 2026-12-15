@@ -170,6 +170,7 @@ func newProxmoxTestInventory(ctx context.Context, t *testing.T, l *logger.Logger
 	ipIDs := map[string]int{}
 	vmPatch := map[string]interface{}{}
 	nextID := 100
+	ssotTags := []*objects.Tag{{Name: constants.SsotTagName, Slug: constants.SsotTagName}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -188,7 +189,7 @@ func newProxmoxTestInventory(ctx context.Context, t *testing.T, l *logger.Logger
 			case string(constants.VMInterfacesAPIPath):
 				name, _ := payload["name"].(string)
 				writeProxmoxTestJSON(t, w, http.StatusCreated, &objects.VMInterface{
-					NetboxObject: objects.NetboxObject{ID: nextID},
+					NetboxObject: objects.NetboxObject{ID: nextID, Tags: ssotTags},
 					Name:         name,
 					VM:           &objects.VM{NetboxObject: objects.NetboxObject{ID: 1}},
 				})
@@ -198,14 +199,14 @@ func newProxmoxTestInventory(ctx context.Context, t *testing.T, l *logger.Logger
 				ipStatuses[addr] = statusVal
 				ipIDs[addr] = nextID
 				writeProxmoxTestJSON(t, w, http.StatusCreated, &objects.IPAddress{
-					NetboxObject: objects.NetboxObject{ID: nextID},
+					NetboxObject: objects.NetboxObject{ID: nextID, Tags: ssotTags},
 					Address:      addr,
 					Status:       &objects.IPAddressStatus{Choice: objects.Choice{Value: statusVal}},
 				})
 			case string(constants.VirtualMachinesAPIPath):
 				name, _ := payload["name"].(string)
 				writeProxmoxTestJSON(t, w, http.StatusCreated, &objects.VM{
-					NetboxObject: objects.NetboxObject{ID: 1},
+					NetboxObject: objects.NetboxObject{ID: 1, Tags: ssotTags},
 					Name:         name,
 					Cluster:      &objects.Cluster{NetboxObject: objects.NetboxObject{ID: 1}},
 				})

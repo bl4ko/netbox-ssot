@@ -10,6 +10,7 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 	"github.com/scrapli/scrapligo/driver/netconf"
 	"github.com/scrapli/scrapligo/driver/options"
+	"github.com/scrapli/scrapligo/util"
 )
 
 //nolint:revive
@@ -25,15 +26,29 @@ type IOSXESource struct {
 	NBInterfaces map[string]*objects.Interface
 }
 
-func (is *IOSXESource) Init() error {
-	d, err := netconf.NewDriver(
-		is.SourceConfig.Hostname,
+func (is *IOSXESource) buildDriverOptions() []util.Option {
+	driverOpts := []util.Option{
 		options.WithAuthUsername(is.SourceConfig.Username),
 		options.WithAuthPassword(is.SourceConfig.Password),
 		options.WithPort(is.SourceConfig.Port),
-		options.WithAuthNoStrictKey(),
-		options.WithSSHConfigFileSystem(),
-	)
+	}
+	if is.SourceConfig.SSHConfigFile != "" {
+		driverOpts = append(driverOpts, options.WithSSHConfigFile(is.SourceConfig.SSHConfigFile))
+	} else {
+		driverOpts = append(driverOpts, options.WithSSHConfigFileSystem())
+	}
+	if !is.SourceConfig.ValidateCert {
+		driverOpts = append(driverOpts, options.WithAuthNoStrictKey())
+	} else if is.SourceConfig.KnownHostsFile != "" {
+		driverOpts = append(driverOpts, options.WithSSHKnownHostsFile(is.SourceConfig.KnownHostsFile))
+	} else {
+		driverOpts = append(driverOpts, options.WithSSHKnownHostsFileSystem())
+	}
+	return driverOpts
+}
+
+func (is *IOSXESource) Init() error {
+	d, err := netconf.NewDriver(is.SourceConfig.Hostname, is.buildDriverOptions()...)
 	if err != nil {
 		return fmt.Errorf("failed to create driver: %s", err)
 	}

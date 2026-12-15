@@ -52,6 +52,57 @@ func (nbi *NetboxInventory) AddTag(ctx context.Context, newTag *objects.Tag) (*o
 	return nbi.tagsIndexByName[newTag.Name], nil
 }
 
+func (nbi *NetboxInventory) isReservedTagName(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	if lower == strings.ToLower(constants.SsotTagName) ||
+		lower == strings.ToLower(constants.OrphanTagName) ||
+		lower == strings.ToLower(constants.IgnoreDeviceTypeTagName) ||
+		strings.HasPrefix(lower, "source:") {
+		return true
+	}
+	if nbi.NetboxConfig != nil && nbi.NetboxConfig.Tag != "" &&
+		strings.EqualFold(trimmed, nbi.NetboxConfig.Tag) {
+		return true
+	}
+	return false
+}
+
+func (nbi *NetboxInventory) AddExternalTag(ctx context.Context, newTag *objects.Tag) (*objects.Tag, error) {
+	if newTag == nil || nbi.isReservedTagName(newTag.Name) {
+		name := ""
+		if newTag != nil {
+			name = newTag.Name
+		}
+		return nil, fmt.Errorf("reserved or empty external tag %q", name)
+	}
+	nbi.tagsLock.Lock()
+	defer nbi.tagsLock.Unlock()
+	if oldTag, ok := nbi.tagsIndexByName[newTag.Name]; ok {
+		return oldTag, nil
+	}
+	nbi.Logger.Debugf(ctx, "External tag %q does not exist in Netbox. Creating it...", newTag.Name)
+	createdTag, err := service.Create(ctx, nbi.NetboxAPI, newTag)
+	if err != nil {
+		return nil, err
+	}
+	nbi.tagsIndexByName[newTag.Name] = createdTag
+	return createdTag, nil
+}
+
+func (nbi *NetboxInventory) isSSOTManaged(obj *objects.NetboxObject) bool {
+	if obj == nil {
+		return false
+	}
+	if nbi.SsotTag != nil && obj.HasTag(nbi.SsotTag) {
+		return true
+	}
+	return obj.HasTagByName(constants.SsotTagName)
+}
+
 func (nbi *NetboxInventory) AddTenant(
 	ctx context.Context,
 	newTenant *objects.Tenant,
@@ -61,6 +112,9 @@ func (nbi *NetboxInventory) AddTenant(
 	defer nbi.tenantsLock.Unlock()
 	if _, ok := nbi.tenantsIndexByName[newTenant.Name]; ok {
 		oldTenant := nbi.tenantsIndexByName[newTenant.Name]
+		if !nbi.isSSOTManaged(&oldTenant.NetboxObject) {
+			return oldTenant, nil
+		}
 		if oldTenant.Slug != "" {
 			newTenant.Slug = oldTenant.Slug
 		}
@@ -113,6 +167,9 @@ func (nbi *NetboxInventory) AddSite(
 	defer nbi.sitesLock.Unlock()
 	if _, ok := nbi.sitesIndexByName[newSite.Name]; ok {
 		oldSite := nbi.sitesIndexByName[newSite.Name]
+		if !nbi.isSSOTManaged(&oldSite.NetboxObject) {
+			return oldSite, nil
+		}
 		if oldSite.Slug != "" {
 			newSite.Slug = oldSite.Slug
 		}
@@ -160,6 +217,9 @@ func (nbi *NetboxInventory) AddLocation(
 	defer nbi.locationsLock.Unlock()
 	if _, ok := nbi.locationsIndexByName[newLocation.Name]; ok {
 		oldLocation := nbi.locationsIndexByName[newLocation.Name]
+		if !nbi.isSSOTManaged(&oldLocation.NetboxObject) {
+			return oldLocation, nil
+		}
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newLocation,
 			oldLocation,
@@ -200,6 +260,9 @@ func (nbi *NetboxInventory) AddSiteGroup(
 	defer nbi.sitesLock.Unlock()
 	if _, ok := nbi.siteGroupsIndexByName[newSiteGroup.Name]; ok {
 		oldSiteGroup := nbi.siteGroupsIndexByName[newSiteGroup.Name]
+		if !nbi.isSSOTManaged(&oldSiteGroup.NetboxObject) {
+			return oldSiteGroup, nil
+		}
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newSiteGroup,
 			oldSiteGroup,
@@ -250,6 +313,9 @@ func (nbi *NetboxInventory) AddContactRole(
 	defer nbi.contactRolesLock.Unlock()
 	if _, ok := nbi.contactRolesIndexByName[newContactRole.Name]; ok {
 		oldContactRole := nbi.contactRolesIndexByName[newContactRole.Name]
+		if !nbi.isSSOTManaged(&oldContactRole.NetboxObject) {
+			return oldContactRole, nil
+		}
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newContactRole,
 			oldContactRole,
@@ -299,6 +365,9 @@ func (nbi *NetboxInventory) AddContactGroup(
 	defer nbi.contactGroupsLock.Unlock()
 	if _, ok := nbi.contactGroupsIndexByName[newContactGroup.Name]; ok {
 		oldContactGroup := nbi.contactGroupsIndexByName[newContactGroup.Name]
+		if !nbi.isSSOTManaged(&oldContactGroup.NetboxObject) {
+			return oldContactGroup, nil
+		}
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newContactGroup,
 			oldContactGroup,
@@ -349,6 +418,9 @@ func (nbi *NetboxInventory) AddContact(
 	defer nbi.contactsLock.Unlock()
 	if _, ok := nbi.contactsIndexByName[newContact.Name]; ok {
 		oldContact := nbi.contactsIndexByName[newContact.Name]
+		if !nbi.isSSOTManaged(&oldContact.NetboxObject) {
+			return oldContact, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldContact)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newContact,
@@ -416,6 +488,9 @@ func (nbi *NetboxInventory) AddContactAssignment(
 	newCA.Tags = append(newCA.Tags, nbi.SsotTag)
 	if _, ok := nbi.contactAssignmentsIndex[newCA.ModelType][newCA.ObjectID][newCA.Contact.ID][newCA.Role.ID]; ok {
 		oldCA := nbi.contactAssignmentsIndex[newCA.ModelType][newCA.ObjectID][newCA.Contact.ID][newCA.Role.ID]
+		if !nbi.isSSOTManaged(&oldCA.NetboxObject) {
+			return oldCA, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldCA)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newCA,
@@ -516,6 +591,9 @@ func (nbi *NetboxInventory) AddClusterGroup(
 	defer nbi.clusterGroupsLock.Unlock()
 	if _, ok := nbi.clusterGroupsIndexByName[newCg.Name]; ok {
 		oldCg := nbi.clusterGroupsIndexByName[newCg.Name]
+		if !nbi.isSSOTManaged(&oldCg.NetboxObject) {
+			return oldCg, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldCg)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newCg,
@@ -567,6 +645,9 @@ func (nbi *NetboxInventory) AddClusterType(
 	defer nbi.clusterTypesLock.Unlock()
 	if _, ok := nbi.clusterTypesIndexByName[newClusterType.Name]; ok {
 		oldClusterType := nbi.clusterTypesIndexByName[newClusterType.Name]
+		if !nbi.isSSOTManaged(&oldClusterType.NetboxObject) {
+			return oldClusterType, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldClusterType)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newClusterType,
@@ -628,6 +709,9 @@ func (nbi *NetboxInventory) AddCluster(
 	defer nbi.clustersLock.Unlock()
 	if _, ok := nbi.clustersIndexByName[newCluster.Name]; ok {
 		oldCluster := nbi.clustersIndexByName[newCluster.Name]
+		if !nbi.isSSOTManaged(&oldCluster.NetboxObject) {
+			return oldCluster, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldCluster)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newCluster,
@@ -679,6 +763,9 @@ func (nbi *NetboxInventory) AddDeviceRole(
 	defer nbi.deviceRolesLock.Unlock()
 	if _, ok := nbi.deviceRolesIndexByName[newDeviceRole.Name]; ok {
 		oldDeviceRole := nbi.deviceRolesIndexByName[newDeviceRole.Name]
+		if !nbi.isSSOTManaged(&oldDeviceRole.NetboxObject) {
+			return oldDeviceRole, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldDeviceRole)
 		if oldDeviceRole.Slug != "" {
 			newDeviceRole.Slug = oldDeviceRole.Slug
@@ -733,6 +820,9 @@ func (nbi *NetboxInventory) AddManufacturer(
 	defer nbi.manufacturersLock.Unlock()
 	if _, ok := nbi.manufacturersIndexByName[newManufacturer.Name]; ok {
 		oldManufacturer := nbi.manufacturersIndexByName[newManufacturer.Name]
+		if !nbi.isSSOTManaged(&oldManufacturer.NetboxObject) {
+			return oldManufacturer, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldManufacturer)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newManufacturer,
@@ -784,6 +874,9 @@ func (nbi *NetboxInventory) AddDeviceType(
 	defer nbi.deviceTypesLock.Unlock()
 	if _, ok := nbi.deviceTypesIndexByModel[newDeviceType.Model]; ok {
 		oldDeviceType := nbi.deviceTypesIndexByModel[newDeviceType.Model]
+		if !nbi.isSSOTManaged(&oldDeviceType.NetboxObject) {
+			return oldDeviceType, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldDeviceType)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newDeviceType,
@@ -835,6 +928,9 @@ func (nbi *NetboxInventory) AddPlatform(
 	defer nbi.platformsLock.Unlock()
 	if _, ok := nbi.platformsIndexByName[newPlatform.Name]; ok {
 		oldPlatform := nbi.platformsIndexByName[newPlatform.Name]
+		if !nbi.isSSOTManaged(&oldPlatform.NetboxObject) {
+			return oldPlatform, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldPlatform)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newPlatform,
@@ -891,6 +987,9 @@ func (nbi *NetboxInventory) AddDevice(
 	}
 	if _, ok := nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID]; ok {
 		oldDevice := nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID]
+		if !nbi.isSSOTManaged(&oldDevice.NetboxObject) {
+			return oldDevice, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldDevice)
 
 		if newDevice.DeviceType != nil && oldDevice.DeviceType != nil &&
@@ -962,6 +1061,9 @@ func (nbi *NetboxInventory) AddVirtualDeviceContext(
 	}
 	if _, ok := nbi.virtualDeviceContextsIndex[newVDC.Name][newVDC.Device.ID]; ok {
 		oldVDC := nbi.virtualDeviceContextsIndex[newVDC.Name][newVDC.Device.ID]
+		if !nbi.isSSOTManaged(&oldVDC.NetboxObject) {
+			return oldVDC, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldVDC)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newVDC,
@@ -1016,6 +1118,9 @@ func (nbi *NetboxInventory) AddVlanGroup(
 	defer nbi.vlanGroupsLock.Unlock()
 	if _, ok := nbi.vlanGroupsIndexByName[newVlanGroup.Name]; ok {
 		oldVlanGroup := nbi.vlanGroupsIndexByName[newVlanGroup.Name]
+		if !nbi.isSSOTManaged(&oldVlanGroup.NetboxObject) {
+			return oldVlanGroup, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldVlanGroup)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newVlanGroup,
@@ -1068,6 +1173,9 @@ func (nbi *NetboxInventory) AddVlan(
 	defer nbi.vlansLock.Unlock()
 	if _, ok := nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid]; ok {
 		oldVlan := nbi.vlansIndexByVlanGroupIDAndVID[newVlan.Group.ID][newVlan.Vid]
+		if !nbi.isSSOTManaged(&oldVlan.NetboxObject) {
+			return oldVlan, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldVlan)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newVlan,
@@ -1121,6 +1229,9 @@ func (nbi *NetboxInventory) AddInterface(
 	defer nbi.interfacesLock.Unlock()
 	if _, ok := nbi.interfacesIndexByDeviceIDAndName[newInterface.Device.ID][newInterface.Name]; ok {
 		oldInterface := nbi.interfacesIndexByDeviceIDAndName[newInterface.Device.ID][newInterface.Name]
+		if !nbi.isSSOTManaged(&oldInterface.NetboxObject) {
+			return oldInterface, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldInterface)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newInterface,
@@ -1191,6 +1302,9 @@ func (nbi *NetboxInventory) AddVM(ctx context.Context, newVM *objects.VM) (*obje
 		newVM.Name = newVM.Name[:constants.MaxVMNameLength]
 	}
 	if oldVM, ok := nbi.vmsIndexByNameAndClusterID[newVM.Name][newVMClusterID]; ok {
+		if !nbi.isSSOTManaged(&oldVM.NetboxObject) {
+			return oldVM, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldVM)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newVM,
@@ -1248,6 +1362,9 @@ func (nbi *NetboxInventory) AddVMInterface(
 	}
 	if _, ok := nbi.vmInterfacesIndexByVMIdAndName[newVMInterface.VM.ID][newVMInterface.Name]; ok {
 		oldVMIface := nbi.vmInterfacesIndexByVMIdAndName[newVMInterface.VM.ID][newVMInterface.Name]
+		if !nbi.isSSOTManaged(&oldVMIface.NetboxObject) {
+			return oldVMIface, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldVMIface)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newVMInterface,
@@ -1335,6 +1452,9 @@ func (nbi *NetboxInventory) AddIPAddress(
 
 	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; ok {
 		oldIPAddress := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]
+		if !nbi.isSSOTManaged(&oldIPAddress.NetboxObject) {
+			return oldIPAddress, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldIPAddress)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newIPAddress,
@@ -1344,6 +1464,7 @@ func (nbi *NetboxInventory) AddIPAddress(
 			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
+			nbi.MarkIncomplete(ctx, fmt.Sprintf("diff ip address %s: %v", newIPAddress.Address, err))
 			return nil, err
 		}
 		if len(diffMap) > 0 {
@@ -1359,6 +1480,7 @@ func (nbi *NetboxInventory) AddIPAddress(
 				diffMap,
 			)
 			if err != nil {
+				nbi.MarkIncomplete(ctx, fmt.Sprintf("patch ip address %s: %v", newIPAddress.Address, err))
 				return nil, err
 			}
 			nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey] = patchedIPAddress
@@ -1374,56 +1496,107 @@ func (nbi *NetboxInventory) AddIPAddress(
 		createdIPAddress, err := service.Create(ctx, nbi.NetboxAPI, newIPAddress)
 		if err != nil {
 			if !strings.Contains(err.Error(), "Duplicate") {
+				nbi.MarkIncomplete(ctx, fmt.Sprintf("create ip address %s: %v", newIPAddress.Address, err))
 				return nil, err
 			}
-			nbi.Logger.Infof(
-				ctx,
-				"IP address %s already exists in NetBox but not in index. Trying to find and reassign...",
-				newIPAddress.Address,
-			)
-			existingIPs, getErr := service.GetAll[objects.IPAddress](
-				ctx,
-				nbi.NetboxAPI,
-				fmt.Sprintf("&address=%s", url.QueryEscape(newIPAddress.Address)),
-			)
-			if getErr == nil && len(existingIPs) == 0 {
-				existingIPs, getErr = service.GetAll[objects.IPAddress](
-					ctx,
-					nbi.NetboxAPI,
-					fmt.Sprintf("&address=%s", url.QueryEscape(utils.GetIPAddressWithoutMask(newIPAddress.Address))),
-				)
+			adoptedIP, adoptErr := nbi.adoptDuplicateIPAddress(ctx, newIPAddress, err)
+			if adoptErr != nil {
+				nbi.MarkIncomplete(ctx, fmt.Sprintf("duplicate ip address %s: %v", newIPAddress.Address, adoptErr))
+				return nil, adoptErr
 			}
-			if getErr != nil || len(existingIPs) == 0 {
-				return nil, err
-			}
-			chosenIP := existingIPs[0]
-			for _, ip := range existingIPs {
-				if ip.AssignedObjectID == 0 {
-					chosenIP = ip
-					break
-				}
-			}
-			patchData := map[string]interface{}{
-				"assigned_object_type": newIPAddress.AssignedObjectType,
-				"assigned_object_id":   newIPAddress.AssignedObjectID,
-				"dns_name":             newIPAddress.DNSName,
-				"tags":                 newIPAddress.Tags,
-				"custom_fields":        newIPAddress.CustomFields,
-			}
-			if chosenIP.Address != newIPAddress.Address {
-				patchData["address"] = newIPAddress.Address
-			}
-			patchedIP, patchErr := service.Patch[objects.IPAddress](ctx, nbi.NetboxAPI, chosenIP.ID, patchData)
-			if patchErr != nil {
-				return nil, err
-			}
-			nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey] = patchedIP
-			return patchedIP, nil
+			nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey] = adoptedIP
+			return adoptedIP, nil
 		}
 		nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey] = createdIPAddress
 		return createdIPAddress, nil
 	}
 	return nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey], nil
+}
+
+func sameVRF(a, b *objects.VRF) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.ID == b.ID
+}
+
+func compatibleTenant(existing, incoming *objects.Tenant) bool {
+	if existing == nil {
+		return true
+	}
+	if incoming == nil {
+		return false
+	}
+	return existing.ID == incoming.ID
+}
+
+func (nbi *NetboxInventory) adoptDuplicateIPAddress(
+	ctx context.Context,
+	newIPAddress *objects.IPAddress,
+	createErr error,
+) (*objects.IPAddress, error) {
+	vrfFilter := "&vrf_id=null"
+	if newIPAddress.VRF != nil {
+		vrfFilter = fmt.Sprintf("&vrf_id=%d", newIPAddress.VRF.ID)
+	}
+	existingIPs, getErr := service.GetAll[objects.IPAddress](
+		ctx,
+		nbi.NetboxAPI,
+		fmt.Sprintf("&address=%s%s", url.QueryEscape(newIPAddress.Address), vrfFilter),
+	)
+	if getErr == nil && len(existingIPs) == 0 {
+		existingIPs, getErr = service.GetAll[objects.IPAddress](
+			ctx,
+			nbi.NetboxAPI,
+			fmt.Sprintf("&address=%s%s", url.QueryEscape(utils.GetIPAddressWithoutMask(newIPAddress.Address)), vrfFilter),
+		)
+	}
+	if getErr != nil || len(existingIPs) == 0 {
+		return nil, createErr
+	}
+	var chosenIP *objects.IPAddress
+	for i := range existingIPs {
+		candidate := &existingIPs[i]
+		if candidate.AssignedObjectID != 0 || candidate.AssignedObjectType != "" {
+			continue
+		}
+		if !sameVRF(candidate.VRF, newIPAddress.VRF) {
+			continue
+		}
+		if !compatibleTenant(candidate.Tenant, newIPAddress.Tenant) {
+			continue
+		}
+		if !nbi.isSSOTManaged(&candidate.NetboxObject) {
+			continue
+		}
+		chosenIP = candidate
+		break
+	}
+	if chosenIP == nil {
+		return nil, createErr
+	}
+	nbi.OrphanManager.RemoveItem(chosenIP)
+	diffMap, diffErr := utils.JSONDiffMapExceptID(
+		newIPAddress,
+		chosenIP,
+		false,
+		nbi.SourcePriority,
+		nbi.StaleTagRemovalSourceTags,
+	)
+	if diffErr != nil {
+		return nil, diffErr
+	}
+	if len(diffMap) == 0 {
+		return chosenIP, nil
+	}
+	patchedIP, patchErr := service.Patch[objects.IPAddress](ctx, nbi.NetboxAPI, chosenIP.ID, diffMap)
+	if patchErr != nil {
+		return nil, createErr
+	}
+	return patchedIP, nil
 }
 
 func (nbi *NetboxInventory) AddMACAddress(
@@ -1446,6 +1619,9 @@ func (nbi *NetboxInventory) AddMACAddress(
 	defer nbi.macAddressesLock.Unlock()
 	if _, ok := nbi.macAddressesIndex[objType][objName][ifaceName][newMACAddress.MAC]; ok {
 		oldMACAddress := nbi.macAddressesIndex[objType][objName][ifaceName][newMACAddress.MAC]
+		if !nbi.isSSOTManaged(&oldMACAddress.NetboxObject) {
+			return oldMACAddress, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldMACAddress)
 
 		diffMap, err := utils.JSONDiffMapExceptID(
@@ -1529,6 +1705,9 @@ func (nbi *NetboxInventory) AddPrefix(
 
 	if _, ok := nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID]; ok {
 		oldPrefix := nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID]
+		if !nbi.isSSOTManaged(&oldPrefix.NetboxObject) {
+			return oldPrefix, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldPrefix)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newPrefix,
@@ -1581,6 +1760,9 @@ func (nbi *NetboxInventory) AddWirelessLAN(
 	defer nbi.wirelessLANsLock.Unlock()
 	if _, ok := nbi.wirelessLANsIndexBySSID[newWirelessLan.SSID]; ok {
 		oldWirelessLan := nbi.wirelessLANsIndexBySSID[newWirelessLan.SSID]
+		if !nbi.isSSOTManaged(&oldWirelessLan.NetboxObject) {
+			return oldWirelessLan, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldWirelessLan)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newWirelessLan,
@@ -1632,6 +1814,9 @@ func (nbi *NetboxInventory) AddWirelessLANGroup(
 	defer nbi.wirelessLANGroupsLock.Unlock()
 	if _, ok := nbi.wirelessLANGroupsIndexByName[newWirelessLANGroup.Name]; ok {
 		oldWirelessLANGroup := nbi.wirelessLANGroupsIndexByName[newWirelessLANGroup.Name]
+		if !nbi.isSSOTManaged(&oldWirelessLANGroup.NetboxObject) {
+			return oldWirelessLANGroup, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldWirelessLANGroup)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newWirelessLANGroup,
@@ -1693,6 +1878,9 @@ func (nbi *NetboxInventory) AddVirtualDisk(
 	defer nbi.virtualDisksLock.Unlock()
 	if _, ok := nbi.virtualDisksIndexByVMIDAndName[newVirtualDisk.VM.ID][newVirtualDisk.Name]; ok {
 		oldVirtualDisk := nbi.virtualDisksIndexByVMIDAndName[newVirtualDisk.VM.ID][newVirtualDisk.Name]
+		if !nbi.isSSOTManaged(&oldVirtualDisk.NetboxObject) {
+			return oldVirtualDisk, nil
+		}
 		nbi.OrphanManager.RemoveItem(oldVirtualDisk)
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newVirtualDisk,

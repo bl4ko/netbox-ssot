@@ -31,6 +31,7 @@ type NetworkData struct {
 
 func (o *OVirtSource) Init() error {
 	o.Logger.Debug(o.Ctx, "Initializing oVirt source ", o.SourceConfig.Name)
+	insecure := !o.SourceConfig.ValidateCert && o.CAFile == ""
 	connBuilder := ovirtsdk4.NewConnectionBuilder().
 		URL(fmt.Sprintf(
 			"%s://%s:%d/ovirt-engine/api",
@@ -41,10 +42,9 @@ func (o *OVirtSource) Init() error {
 		).
 		Username(o.SourceConfig.Username).
 		Password(o.SourceConfig.Password).
-		Insecure(!o.SourceConfig.ValidateCert).
+		Insecure(insecure).
 		Compress(true).
-		Timeout(time.Second * constants.DefaultAPITimeout).
-		CAFile(o.CAFile)
+		Timeout(time.Second * constants.DefaultAPITimeout)
 
 	if o.CAFile != "" {
 		connBuilder.CAFile(o.CAFile)

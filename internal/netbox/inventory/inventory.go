@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
@@ -28,6 +29,7 @@ type NetboxInventory struct {
 	SsotTag                   *objects.Tag
 	IgnoreDeviceTypeTag       *objects.Tag
 	Ctx                       context.Context //nolint:containedctx
+	incomplete                atomic.Bool
 
 	tagsIndexByName map[string]*objects.Tag
 	tagsLock        sync.Mutex
@@ -133,6 +135,16 @@ func (nbi *NetboxInventory) String() string {
 		nbi.Logger,
 		nbi.NetboxConfig,
 	)
+}
+
+func (nbi *NetboxInventory) MarkIncomplete(ctx context.Context, reason string) {
+	if nbi.incomplete.CompareAndSwap(false, true) && nbi.Logger != nil {
+		nbi.Logger.Warningf(ctx, "Marking inventory sync incomplete (orphan deletion will be skipped): %s", reason)
+	}
+}
+
+func (nbi *NetboxInventory) IsIncomplete() bool {
+	return nbi.incomplete.Load()
 }
 
 func NewNetboxInventory(

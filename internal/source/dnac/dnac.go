@@ -1,6 +1,7 @@
 package dnac
 
 import (
+	"crypto/tls"
 	"fmt"
 	"strconv"
 	"sync"
@@ -44,16 +45,30 @@ func (ds *DnacSource) Init() error {
 		ds.SourceConfig.Hostname,
 		ds.SourceConfig.Port,
 	)
-	Client, err := dnac.NewClientWithOptions(
+	verifyTLS := ds.SourceConfig.ValidateCert || ds.SourceConfig.CAFile != ""
+	Client, err := dnac.NewClientWithOptionsNoAuth(
 		dnacURL,
 		ds.SourceConfig.Username,
 		ds.SourceConfig.Password,
 		"false",
-		strconv.FormatBool(ds.SourceConfig.ValidateCert),
+		strconv.FormatBool(verifyTLS),
 		nil,
 	)
 	if err != nil {
 		return fmt.Errorf("creating dnac client: %s", err)
+	}
+	if verifyTLS {
+		certPool, certErr := utils.LoadExtraCert(ds.SourceConfig.CAFile)
+		if certErr != nil {
+			return fmt.Errorf("load dnac extra cert: %s", certErr)
+		}
+		Client.RestyClient().SetTLSClientConfig(&tls.Config{
+			RootCAs:    certPool,
+			MinVersion: tls.VersionTLS12,
+		})
+	}
+	if err = Client.AuthClient(); err != nil {
+		return fmt.Errorf("authenticating dnac client: %s", err)
 	}
 	initFunctions := []func(*dnac.Client) error{
 		ds.initSites,

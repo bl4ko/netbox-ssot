@@ -8,20 +8,21 @@ import (
 
 func NewHTTPClient(validateCert bool, caFile string) (*http.Client, error) {
 	httpClient := &http.Client{}
-	if validateCert {
+	if validateCert || caFile != "" {
 		customCertPool, err := LoadExtraCert(caFile)
 		if err != nil {
 			return nil, fmt.Errorf("load extra cert: %s", err)
 		}
 		httpClient.Transport = &http.Transport{
 			TLSClientConfig: &tls.Config{
-				RootCAs: customCertPool,
+				RootCAs:    customCertPool,
+				MinVersion: tls.VersionTLS12,
 			},
 		}
 	} else {
 		httpClient.Transport = &http.Transport{
 			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true,
+				InsecureSkipVerify: true, //nolint:gosec
 			},
 		}
 	}

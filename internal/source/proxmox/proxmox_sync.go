@@ -530,17 +530,22 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 
 	newTags := ps.GetSourceTags()
 
-	if vm.Tags != "" && vm.Tags != " " {
+	if !ps.SourceConfig.IgnoreTags && vm.Tags != "" && vm.Tags != " " {
 		splitTags := strings.Split(vm.Tags, ";")
 
 		for _, tag := range splitTags {
-			vmTag, err := nbi.AddTag(ps.Ctx, &objects.Tag{
+			tag = strings.TrimSpace(tag)
+			if tag == "" {
+				continue
+			}
+			vmTag, err := nbi.AddExternalTag(ps.Ctx, &objects.Tag{
 				Name:  tag,
 				Slug:  utils.Slugify(tag),
 				Color: constants.ColorGreen,
 			})
 			if err != nil {
-				return fmt.Errorf("add vm tag %q: %w", tag, err)
+				ps.Logger.Warningf(ps.Ctx, "skipping vm tag %q: %s", tag, err)
+				continue
 			}
 
 			newTags = append(newTags, vmTag)
@@ -773,21 +778,24 @@ func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 
 				newTags := ps.GetSourceTags()
 
-				if rawTags := strings.TrimSpace(container.Tags); rawTags != "" {
-					for _, tag := range strings.Split(rawTags, ";") {
-						tag = strings.TrimSpace(tag)
-						if tag == "" {
-							continue
+				if !ps.SourceConfig.IgnoreTags {
+					if rawTags := strings.TrimSpace(container.Tags); rawTags != "" {
+						for _, tag := range strings.Split(rawTags, ";") {
+							tag = strings.TrimSpace(tag)
+							if tag == "" {
+								continue
+							}
+							ctTag, err := nbi.AddExternalTag(ps.Ctx, &objects.Tag{
+								Name:  tag,
+								Slug:  utils.Slugify(tag),
+								Color: constants.ColorGreen,
+							})
+							if err != nil {
+								ps.Logger.Warningf(ps.Ctx, "skipping container tag %q: %s", tag, err)
+								continue
+							}
+							newTags = append(newTags, ctTag)
 						}
-						ctTag, err := nbi.AddTag(ps.Ctx, &objects.Tag{
-							Name:  tag,
-							Slug:  utils.Slugify(tag),
-							Color: constants.ColorGreen,
-						})
-						if err != nil {
-							return fmt.Errorf("add container tag %q: %w", tag, err)
-						}
-						newTags = append(newTags, ctTag)
 					}
 				}
 
