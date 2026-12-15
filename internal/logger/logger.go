@@ -31,7 +31,7 @@ func New(dest string, logLevel int) (*Logger, error) {
 	if dest == "" {
 		output = os.Stdout
 	} else {
-		file, err := os.Create(dest)
+		file, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
 			return nil, err
 		}

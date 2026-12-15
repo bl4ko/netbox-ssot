@@ -209,7 +209,7 @@ func LoadExtraCert(certPath string) (*x509.CertPool, error) {
 		}
 		ok := rootCAs.AppendCertsFromPEM((certFile))
 		if !ok {
-			return nil, fmt.Errorf("failed to append cert from PEM file: %s", certFile)
+			return nil, fmt.Errorf("failed to append cert from PEM file: %s", certPath)
 		}
 	}
 	return rootCAs, nil
