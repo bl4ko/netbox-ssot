@@ -37,11 +37,12 @@ func (is *IOSXESource) buildDriverOptions() []util.Option {
 	} else {
 		driverOpts = append(driverOpts, options.WithSSHConfigFileSystem())
 	}
-	if !is.SourceConfig.ValidateCert {
+	switch {
+	case !is.SourceConfig.ValidateCert:
 		driverOpts = append(driverOpts, options.WithAuthNoStrictKey())
-	} else if is.SourceConfig.KnownHostsFile != "" {
+	case is.SourceConfig.KnownHostsFile != "":
 		driverOpts = append(driverOpts, options.WithSSHKnownHostsFile(is.SourceConfig.KnownHostsFile))
-	} else {
+	default:
 		driverOpts = append(driverOpts, options.WithSSHKnownHostsFileSystem())
 	}
 	return driverOpts

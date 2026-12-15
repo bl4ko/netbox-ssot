@@ -22,7 +22,7 @@ func NewHTTPClient(validateCert bool, caFile string) (*http.Client, error) {
 	} else {
 		httpClient.Transport = &http.Transport{
 			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec
+				InsecureSkipVerify: true,
 			},
 		}
 	}
