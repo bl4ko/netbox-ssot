@@ -30,12 +30,10 @@ func hasPriorityOver(newObj, existingObj reflect.Value, source2priority map[stri
 	if newObjCustomFields.IsValid() && existingObjCustomFields.IsValid() {
 		if newCustomFields, ok := newObjCustomFields.Interface().(map[string]interface{}); ok {
 			if existingCustomFields, ok := existingObjCustomFields.Interface().(map[string]interface{}); ok {
-				if newCustomFields[constants.CustomFieldArpEntryName] != existingCustomFields[constants.CustomFieldArpEntryName] {
-					if newCustomFields[constants.CustomFieldArpEntryName] != nil {
-						return !newCustomFields[constants.CustomFieldArpEntryName].(bool) //nolint:forcetypeassert
-					} else if existingCustomFields[constants.CustomFieldArpEntryName] == true {
-						return true
-					}
+				newArp, _ := newCustomFields[constants.CustomFieldArpEntryName].(bool)
+				existingArp, _ := existingCustomFields[constants.CustomFieldArpEntryName].(bool)
+				if newArp != existingArp {
+					return !newArp
 				}
 
 				if newCustomFields[constants.CustomFieldSourceName] != nil &&
@@ -375,7 +373,9 @@ func addStructDiff(
 	}
 
 	if isChoiceEmbedded(newObj) {
-		if !existingObj.IsValid() || newObj.Interface() != existingObj.Interface() {
+		if !existingObj.IsValid() || existingObj.IsZero() {
+			diffMap[jsonTag] = choiceValue(newObj)
+		} else if newObj.Interface() != existingObj.Interface() && hasPriority {
 			diffMap[jsonTag] = choiceValue(newObj)
 		}
 		return nil
@@ -399,11 +399,13 @@ func addStructDiff(
 			}
 			diffMap[jsonTag] = IDObject{ID: idValue}
 		} else if newObj.FieldByName("ID").Interface() != existingObj.FieldByName("ID").Interface() {
-			idValue, ok := idField.Interface().(int)
-			if !ok {
-				return fmt.Errorf("id field is not an int")
+			if hasPriority {
+				idValue, ok := idField.Interface().(int)
+				if !ok {
+					return fmt.Errorf("id field is not an int")
+				}
+				diffMap[jsonTag] = IDObject{ID: idValue}
 			}
-			diffMap[jsonTag] = IDObject{ID: idValue}
 		}
 	}
 	return nil

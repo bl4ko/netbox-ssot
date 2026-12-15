@@ -538,7 +538,7 @@ func (ds *DnacSource) addIPAddressToInterface(
 	ifaceDevice *objects.Device,
 ) error {
 	if ifaceDetails.IPv4Address == "" ||
-		utils.IsPermittedIPAddress(
+		!utils.IsPermittedIPAddress(
 			ifaceDetails.IPv4Address,
 			ds.SourceConfig.PermittedSubnets,
 			ds.SourceConfig.IgnoredSubnets,
@@ -749,6 +749,14 @@ func (ds *DnacSource) syncMissingDevicePrimaryIPs(nbi *inventory.NetboxInventory
 			if err = common.SetPrimaryMACForInterface(ds.Ctx, nbi, nbIface, nbMACAddress); err != nil {
 				syncErr = fmt.Errorf("setting primary MAC for interface: %s", err)
 				return false
+			}
+
+			if !utils.IsPermittedIPAddress(
+				device.ManagementIPAddress,
+				ds.SourceConfig.PermittedSubnets,
+				ds.SourceConfig.IgnoredSubnets,
+			) {
+				return true
 			}
 
 			ipVRF, err := common.MatchIPToVRF(ds.Ctx, nbi, device.ManagementIPAddress, ds.SourceConfig.IPVrfRelations)

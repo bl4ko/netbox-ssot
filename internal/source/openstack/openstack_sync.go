@@ -339,7 +339,11 @@ func (oss *Source) syncVMInterfaces(
 			ipStr, _ := addrMap["addr"].(string)
 			version, _ := addrMap["version"].(float64)
 
-			if ipStr == "" {
+			if ipStr == "" || !utils.IsPermittedIPAddress(
+				ipStr,
+				oss.SourceConfig.PermittedSubnets,
+				oss.SourceConfig.IgnoredSubnets,
+			) {
 				continue
 			}
 

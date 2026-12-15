@@ -183,7 +183,12 @@ func (hcs *Source) syncServer(
 		return fmt.Errorf("syncing eth0 interface for server %s: %s", server.Name, err)
 	}
 
-	if server.PublicNet.IPv4.IP != nil {
+	if server.PublicNet.IPv4.IP != nil &&
+		utils.IsPermittedIPAddress(
+			server.PublicNet.IPv4.IP.String(),
+			hcs.SourceConfig.PermittedSubnets,
+			hcs.SourceConfig.IgnoredSubnets,
+		) {
 		ipv4Addr := fmt.Sprintf("%s/32", server.PublicNet.IPv4.IP.String())
 		ipAddr := &objects.IPAddress{
 			NetboxObject: objects.NetboxObject{
@@ -211,23 +216,29 @@ func (hcs *Source) syncServer(
 			ipStr += "1"
 		}
 
-		ipv6Addr := fmt.Sprintf("%s/%d", ipStr, ones)
+		if utils.IsPermittedIPAddress(
+			ipStr,
+			hcs.SourceConfig.PermittedSubnets,
+			hcs.SourceConfig.IgnoredSubnets,
+		) {
+			ipv6Addr := fmt.Sprintf("%s/%d", ipStr, ones)
 
-		ipAddr := &objects.IPAddress{
-			NetboxObject: objects.NetboxObject{
-				Tags: hcs.GetSourceTags(),
-			},
-			Address:            ipv6Addr,
-			Status:             &objects.IPAddressStatusActive,
-			AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
-			AssignedObjectID:   netboxEth0.ID,
-		}
+			ipAddr := &objects.IPAddress{
+				NetboxObject: objects.NetboxObject{
+					Tags: hcs.GetSourceTags(),
+				},
+				Address:            ipv6Addr,
+				Status:             &objects.IPAddressStatusActive,
+				AssignedObjectType: constants.ContentTypeVirtualizationVMInterface,
+				AssignedObjectID:   netboxEth0.ID,
+			}
 
-		netboxIP, err := nbi.AddIPAddress(hcs.Ctx, ipAddr)
-		if err != nil {
-			return fmt.Errorf("syncing ipv6 for server %s: %s", server.Name, err)
+			netboxIP, err := nbi.AddIPAddress(hcs.Ctx, ipAddr)
+			if err != nil {
+				return fmt.Errorf("syncing ipv6 for server %s: %s", server.Name, err)
+			}
+			nbPrimaryIPv6 = netboxIP
 		}
-		nbPrimaryIPv6 = netboxIP
 	}
 
 	err = common.SetPrimaryIPAddressForObject(hcs.Ctx, nbi, netboxVM, nbPrimaryIPv4, nbPrimaryIPv6)
@@ -263,7 +274,12 @@ func (hcs *Source) syncServer(
 			}
 		}
 
-		if privateNet.IP != nil {
+		if privateNet.IP != nil &&
+			utils.IsPermittedIPAddress(
+				privateNet.IP.String(),
+				hcs.SourceConfig.PermittedSubnets,
+				hcs.SourceConfig.IgnoredSubnets,
+			) {
 			privIPAddr := fmt.Sprintf("%s/32", privateNet.IP.String())
 
 			ipAddr := &objects.IPAddress{
@@ -311,6 +327,13 @@ func (hcs *Source) syncNetworks(nbi *inventory.NetboxInventory) error {
 
 func (hcs *Source) syncFloatingIPs(nbi *inventory.NetboxInventory) error {
 	for _, fip := range hcs.FloatingIPs {
+		if fip.IP == nil || !utils.IsPermittedIPAddress(
+			fip.IP.String(),
+			hcs.SourceConfig.PermittedSubnets,
+			hcs.SourceConfig.IgnoredSubnets,
+		) {
+			continue
+		}
 		ipAddr := &objects.IPAddress{
 			NetboxObject: objects.NetboxObject{
 				Tags:        hcs.GetSourceTags(),

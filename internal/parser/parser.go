@@ -89,12 +89,19 @@ type NetboxConfig struct {
 	CAFile                 string     `yaml:"caFile"`
 }
 
+func redactSecret(val string) string {
+	if val == "" {
+		return ""
+	}
+	return "[REDACTED]"
+}
+
 func (n NetboxConfig) String() string {
 	return fmt.Sprintf(
 		"NetboxConfig{ApiToken: %s, Hostname: %s, Port: %d, "+
 			"HTTPScheme: %s, ValidateCert: %t, Timeout: %d, "+
 			"Tag: %s, TagColor: %s, RemoveOrphans: %t, RemoveOrphansAfterDays: %d}",
-		n.APIToken,
+		redactSecret(n.APIToken),
 		n.Hostname,
 		n.Port,
 		n.HTTPScheme,
@@ -404,7 +411,7 @@ func (sc SourceConfig) String() string {
 		sc.Hostname,
 		sc.Port,
 		sc.Username,
-		sc.Password,
+		redactSecret(sc.Password),
 		sc.IgnoredSubnets,
 		sc.ValidateCert,
 		sc.Tag,
