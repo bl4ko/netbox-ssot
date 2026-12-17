@@ -957,10 +957,7 @@ func (nbi *NetboxInventory) initIPAddresses(ctx context.Context) error {
 	)
 	for i := range ipAddresses {
 		ipAddr := &ipAddresses[i]
-		ifaceType, ifaceName, ifaceParentName, err := nbi.getIndexValuesForIPAddress(ipAddr)
-		if err != nil {
-			return fmt.Errorf("get index values for ip address: %s", err)
-		}
+		ifaceType, ifaceName, ifaceParentName := nbi.getIndexValuesForIPAddress(ipAddr)
 		if ipAddr.AssignedObjectType != "" && ifaceType == "" {
 			continue
 		}

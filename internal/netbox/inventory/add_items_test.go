@@ -1304,6 +1304,42 @@ func Test_addSourceNameCustomField(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "Nil context does not panic",
+			args: args{
+				ctx:          nil,
+				netboxObject: &objects.NetboxObject{},
+			},
+			want: &objects.NetboxObject{},
+		},
+		{
+			name: "Missing source key in context does not panic",
+			args: args{
+				ctx:          context.Background(),
+				netboxObject: &objects.NetboxObject{},
+			},
+			want: &objects.NetboxObject{},
+		},
+		{
+			name: "Non-string source key in context does not panic or clobber custom fields",
+			args: args{
+				ctx: context.WithValue(
+					context.Background(),
+					constants.CtxSourceKey,
+					12345,
+				),
+				netboxObject: &objects.NetboxObject{
+					CustomFields: map[string]interface{}{
+						constants.CustomFieldSourceName: "existing",
+					},
+				},
+			},
+			want: &objects.NetboxObject{
+				CustomFields: map[string]interface{}{
+					constants.CustomFieldSourceName: "existing",
+				},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

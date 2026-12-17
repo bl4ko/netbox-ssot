@@ -10,6 +10,8 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 )
 
+const hoursPerDay = 24
+
 func (nbi *NetboxInventory) DeleteOrphans(hard bool) error {
 	if nbi.IsIncomplete() {
 		return fmt.Errorf("refusing to delete orphans: inventory sync was incomplete")
@@ -148,7 +150,7 @@ func (nbi *NetboxInventory) softDelete(orphanItem objects.OrphanItem) error {
 		if err != nil {
 			return fmt.Errorf("failed parsing last seen date: %s", err)
 		}
-		if int((time.Since(lastSeen).Hours())/24) > nbi.NetboxConfig.RemoveOrphansAfterDays { //nolint:mnd
+		if int((time.Since(lastSeen).Hours())/hoursPerDay) > nbi.NetboxConfig.RemoveOrphansAfterDays {
 			err := nbi.hardDelete(orphanItem)
 			if err != nil {
 				return fmt.Errorf("failed deleting %s object: %s", orphanItem, err)
