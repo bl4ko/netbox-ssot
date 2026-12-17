@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -228,15 +229,16 @@ func TestGetDevice(t *testing.T) {
 	ds.DeviceID2nbDevice.Store("device-nil", (*objects.Device)(nil))
 
 	tests := []struct {
-		name     string
-		deviceID string
-		wantName string
-		wantErr  bool
+		name          string
+		deviceID      string
+		wantName      string
+		wantErr       bool
+		wantErrSubstr string
 	}{
-		{"existing device", "device-1", "switch-01", false},
-		{"non-existent device", "device-999", "", true},
-		{"wrong type in map", "device-bad-type", "", true},
-		{"nil device pointer in map", "device-nil", "", true},
+		{"existing device", "device-1", "switch-01", false, ""},
+		{"non-existent device", "device-999", "", true, "not found"},
+		{"wrong type in map", "device-bad-type", "", true, "type assertion"},
+		{"nil device pointer in map", "device-nil", "", true, "is nil"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -244,6 +246,9 @@ func TestGetDevice(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("getDevice(%q) error = %v, wantErr %v", tt.deviceID, err, tt.wantErr)
 				return
+			}
+			if tt.wantErrSubstr != "" && !strings.Contains(err.Error(), tt.wantErrSubstr) {
+				t.Errorf("getDevice(%q) error = %q, want substring %q", tt.deviceID, err.Error(), tt.wantErrSubstr)
 			}
 			if !tt.wantErr && got.Name != tt.wantName {
 				t.Errorf("getDevice(%q).Name = %q, want %q", tt.deviceID, got.Name, tt.wantName)

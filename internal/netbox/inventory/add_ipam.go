@@ -71,7 +71,9 @@ func (nbi *NetboxInventory) AddVlan(
 	newVlan *objects.Vlan,
 ) (*objects.Vlan, error) {
 	newVlan.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newVlan.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newVlan.NetboxObject); err != nil {
+		return nil, err
+	}
 	newVlan.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.vlansLock.Lock()
 	defer nbi.vlansLock.Unlock()
@@ -124,7 +126,9 @@ func (nbi *NetboxInventory) AddIPAddress(
 	newIPAddress *objects.IPAddress,
 ) (*objects.IPAddress, error) {
 	newIPAddress.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newIPAddress.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newIPAddress.NetboxObject); err != nil {
+		return nil, err
+	}
 	newIPAddress.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 
 	objType, objName, ifaceName := nbi.getIndexValuesForIPAddress(newIPAddress)
@@ -310,7 +314,9 @@ func (nbi *NetboxInventory) AddPrefix(
 ) (*objects.Prefix, error) {
 	newPrefix.AddTag(nbi.SsotTag)
 	newPrefix.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
-	addSourceNameCustomField(ctx, &newPrefix.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newPrefix.NetboxObject); err != nil {
+		return nil, err
+	}
 
 	vrfID := 0
 	if newPrefix.VRF != nil {

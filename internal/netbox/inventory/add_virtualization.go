@@ -14,7 +14,9 @@ func (nbi *NetboxInventory) AddClusterGroup(
 	newCg *objects.ClusterGroup,
 ) (*objects.ClusterGroup, error) {
 	newCg.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newCg.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newCg.NetboxObject); err != nil {
+		return nil, err
+	}
 	newCg.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.clusterGroupsLock.Lock()
 	defer nbi.clusterGroupsLock.Unlock()
@@ -132,7 +134,9 @@ func (nbi *NetboxInventory) AddCluster(
 	newCluster *objects.Cluster,
 ) (*objects.Cluster, error) {
 	newCluster.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newCluster.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newCluster.NetboxObject); err != nil {
+		return nil, err
+	}
 	newCluster.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.clustersLock.Lock()
 	defer nbi.clustersLock.Unlock()
@@ -184,7 +188,9 @@ func (nbi *NetboxInventory) AddCluster(
 
 func (nbi *NetboxInventory) AddVM(ctx context.Context, newVM *objects.VM) (*objects.VM, error) {
 	newVM.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newVM.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newVM.NetboxObject); err != nil {
+		return nil, err
+	}
 	newVM.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.vmsLock.Lock()
 	defer nbi.vmsLock.Unlock()
@@ -247,7 +253,9 @@ func (nbi *NetboxInventory) AddVMInterface(
 	newVMInterface *objects.VMInterface,
 ) (*objects.VMInterface, error) {
 	newVMInterface.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newVMInterface.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newVMInterface.NetboxObject); err != nil {
+		return nil, err
+	}
 	newVMInterface.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.vmInterfacesLock.Lock()
 	defer nbi.vmInterfacesLock.Unlock()
@@ -310,7 +318,9 @@ func (nbi *NetboxInventory) AddVirtualDisk(
 	newVirtualDisk *objects.VirtualDisk,
 ) (*objects.VirtualDisk, error) {
 	newVirtualDisk.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newVirtualDisk.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newVirtualDisk.NetboxObject); err != nil {
+		return nil, err
+	}
 	newVirtualDisk.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	if len(newVirtualDisk.Name) > constants.MaxVirtualDiskNameLength {
 		nbi.Logger.Debugf(

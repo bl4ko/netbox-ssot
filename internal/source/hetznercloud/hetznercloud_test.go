@@ -214,7 +214,7 @@ func TestSourcePrivateNetInterfaceNaming(t *testing.T) {
 }
 
 func TestMbPerGB(t *testing.T) {
-	if mbPerGB != 1000 {
-		t.Errorf("mbPerGB = %d, want 1000", mbPerGB)
+	if constants.MBPerGB != 1000 {
+		t.Errorf("constants.MBPerGB = %d, want 1000", constants.MBPerGB)
 	}
 }

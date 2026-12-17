@@ -69,7 +69,9 @@ func (nbi *NetboxInventory) AddContactRole(
 	newContactRole *objects.ContactRole,
 ) (*objects.ContactRole, error) {
 	newContactRole.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newContactRole.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newContactRole.NetboxObject); err != nil {
+		return nil, err
+	}
 	nbi.contactRolesLock.Lock()
 	defer nbi.contactRolesLock.Unlock()
 	if _, ok := nbi.contactRolesIndexByName[newContactRole.Name]; ok {

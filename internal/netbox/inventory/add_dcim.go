@@ -110,7 +110,7 @@ func (nbi *NetboxInventory) AddSiteGroup(
 ) (*objects.SiteGroup, error) {
 	newSiteGroup.AddTag(nbi.SsotTag)
 	nbi.siteGroupsLock.Lock()
-	defer nbi.sitesLock.Unlock()
+	defer nbi.siteGroupsLock.Unlock()
 	if _, ok := nbi.siteGroupsIndexByName[newSiteGroup.Name]; ok {
 		oldSiteGroup := nbi.siteGroupsIndexByName[newSiteGroup.Name]
 		if !nbi.isSSOTManaged(&oldSiteGroup.NetboxObject) {
@@ -380,7 +380,9 @@ func (nbi *NetboxInventory) AddDevice(
 	newDevice *objects.Device,
 ) (*objects.Device, error) {
 	newDevice.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newDevice.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newDevice.NetboxObject); err != nil {
+		return nil, err
+	}
 	nbi.applyDeviceFieldLengthLimitations(newDevice)
 	newDevice.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.devicesLock.Lock()
@@ -452,7 +454,9 @@ func (nbi *NetboxInventory) AddVirtualDeviceContext(
 	newVDC *objects.VirtualDeviceContext,
 ) (*objects.VirtualDeviceContext, error) {
 	newVDC.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newVDC.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newVDC.NetboxObject); err != nil {
+		return nil, err
+	}
 	newVDC.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	nbi.virtualDeviceContextsLock.Lock()
 	defer nbi.virtualDeviceContextsLock.Unlock()
@@ -516,7 +520,9 @@ func (nbi *NetboxInventory) AddInterface(
 	newInterface *objects.Interface,
 ) (*objects.Interface, error) {
 	newInterface.AddTag(nbi.SsotTag)
-	addSourceNameCustomField(ctx, &newInterface.NetboxObject)
+	if err := addSourceNameCustomField(ctx, &newInterface.NetboxObject); err != nil {
+		return nil, err
+	}
 	newInterface.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 	if len(newInterface.Name) > constants.MaxInterfaceNameLength {
 		newInterface.Name = newInterface.Name[:constants.MaxInterfaceNameLength]

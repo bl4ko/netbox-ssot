@@ -90,7 +90,7 @@ func (ps *ProxmoxSource) initNodeVMs(ctx context.Context, node *proxmox.Node) er
 
 	ps.Vms[node.Name] = make([]*proxmox.VirtualMachine, 0, len(vms))
 	for _, vm := range vms {
-		vmconfig, err := node.VirtualMachine(ctx, clampUint64ToInt(uint64(vm.VMID)))
+		vmconfig, err := node.VirtualMachine(ctx, clampUint64ToInt(vm.VMID))
 		if err != nil {
 			return fmt.Errorf("init nodeVms: %s", err)
 		}
@@ -117,7 +117,7 @@ func (ps *ProxmoxSource) initContainers(ctx context.Context, node *proxmox.Node)
 
 	ps.Containers[node.Name] = make([]*proxmox.Container, 0, len(containers))
 	for _, container := range containers {
-		if detailed, err := node.Container(ctx, clampUint64ToInt(uint64(container.VMID))); err == nil {
+		if detailed, err := node.Container(ctx, clampUint64ToInt(container.VMID)); err == nil {
 			container = detailed
 		}
 		ps.Containers[node.Name] = append(ps.Containers[node.Name], container)

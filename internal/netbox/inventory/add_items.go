@@ -150,16 +150,14 @@ func (nbi *NetboxInventory) AddCustomField(
 	return nbi.customFieldsIndexByName[newCf.Name], nil
 }
 
-func addSourceNameCustomField(ctx context.Context, netboxObject *objects.NetboxObject) {
-	if ctx == nil {
-		return
-	}
+func addSourceNameCustomField(ctx context.Context, netboxObject *objects.NetboxObject) error {
 	sourceName, ok := ctx.Value(constants.CtxSourceKey).(string)
 	if !ok {
-		return
+		return fmt.Errorf("missing or non-string source name in context")
 	}
 	if netboxObject.CustomFields == nil {
 		netboxObject.CustomFields = make(map[string]interface{})
 	}
 	netboxObject.CustomFields[constants.CustomFieldSourceName] = sourceName
+	return nil
 }

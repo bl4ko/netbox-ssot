@@ -17,13 +17,12 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-const mbPerGB = 1000
-
-func clampUint64ToInt(v uint64) int {
-	if v > math.MaxInt {
+func clampUint64ToInt[T ~uint64](v T) int {
+	u := uint64(v)
+	if u > math.MaxInt {
 		return math.MaxInt
 	}
-	return int(v)
+	return int(u)
 }
 
 func parseDiskSizeMiB(item string) int {
@@ -424,7 +423,7 @@ func (ps *ProxmoxSource) syncVM(
 	}
 
 	if vmTotalDiskSizeMiB == 0 {
-		vmTotalDiskSizeMiB = clampUint64ToInt((vm.MaxDisk / constants.GiB) * mbPerGB)
+		vmTotalDiskSizeMiB = clampUint64ToInt((vm.MaxDisk / constants.GiB) * constants.MBPerGB)
 	}
 
 	ps.Logger.Debugf(

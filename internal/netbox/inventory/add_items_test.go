@@ -1284,9 +1284,10 @@ func Test_addSourceNameCustomField(t *testing.T) {
 		netboxObject *objects.NetboxObject
 	}
 	tests := []struct {
-		name string
-		args args
-		want *objects.NetboxObject
+		name    string
+		args    args
+		want    *objects.NetboxObject
+		wantErr bool
 	}{
 		{
 			name: "Add source custom field to netbox object",
@@ -1305,23 +1306,16 @@ func Test_addSourceNameCustomField(t *testing.T) {
 			},
 		},
 		{
-			name: "Nil context does not panic",
-			args: args{
-				ctx:          nil,
-				netboxObject: &objects.NetboxObject{},
-			},
-			want: &objects.NetboxObject{},
-		},
-		{
-			name: "Missing source key in context does not panic",
+			name: "Missing source key in context returns error",
 			args: args{
 				ctx:          context.Background(),
 				netboxObject: &objects.NetboxObject{},
 			},
-			want: &objects.NetboxObject{},
+			want:    &objects.NetboxObject{},
+			wantErr: true,
 		},
 		{
-			name: "Non-string source key in context does not panic or clobber custom fields",
+			name: "Non-string source key in context returns error without clobbering custom fields",
 			args: args{
 				ctx: context.WithValue(
 					context.Background(),
@@ -1339,11 +1333,15 @@ func Test_addSourceNameCustomField(t *testing.T) {
 					constants.CustomFieldSourceName: "existing",
 				},
 			},
+			wantErr: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			addSourceNameCustomField(tt.args.ctx, tt.args.netboxObject)
+			err := addSourceNameCustomField(tt.args.ctx, tt.args.netboxObject)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("addSourceNameCustomField() error = %v, wantErr %v", err, tt.wantErr)
+			}
 			if !reflect.DeepEqual(tt.want, tt.args.netboxObject) {
 				t.Errorf("%+v != %+v", tt.want, tt.args.netboxObject)
 			}
