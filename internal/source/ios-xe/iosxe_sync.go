@@ -235,19 +235,19 @@ func (is *IOSXESource) syncArpTable(nbi *inventory.NetboxInventory) error {
 func iosxePortSpeedToLinkSpeed(portSpeed string) objects.InterfaceSpeed {
 	switch portSpeed {
 	case "SPEED_10MB":
-		return (10 * constants.MB) / constants.KB //nolint:mnd
+		return objects.MBPS10
 	case "SPEED_100MB":
-		return (100 * constants.MB) / constants.KB //nolint:mnd
+		return objects.MBPS100
 	case "SPEED_1GB":
-		return (1 * constants.GB) / constants.KB
+		return objects.GBPS1
 	case "SPEED_10GB":
-		return (10 * constants.GB) / constants.KB //nolint:mnd
+		return objects.GBPS10
 	case "SPEED_25GB":
-		return (25 * constants.GB) / constants.KB //nolint:mnd
+		return objects.GBPS25
 	case "SPEED_40GB":
-		return (40 * constants.GB) / constants.KB //nolint:mnd
+		return objects.GBPS40
 	case "SPEED_100GB":
-		return (100 * constants.GB) / constants.KB //nolint:mnd
+		return objects.GBPS100
 	default:
 		return 0
 	}

@@ -2,6 +2,7 @@ package utils
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strings"
@@ -36,15 +37,15 @@ func hasPriorityOver(newObj, existingObj reflect.Value, source2priority map[stri
 					return !newArp
 				}
 
-				if newCustomFields[constants.CustomFieldSourceName] != nil &&
-					existingCustomFields[constants.CustomFieldSourceName] != nil {
-					newPriority := int(^uint(0) >> 1)
-					if priority, newOk := source2priority[newCustomFields[constants.CustomFieldSourceName].(string)]; newOk {
+				newSource, newIsStr := newCustomFields[constants.CustomFieldSourceName].(string)
+				existingSource, existingIsStr := existingCustomFields[constants.CustomFieldSourceName].(string)
+				if newIsStr && existingIsStr {
+					newPriority := math.MaxInt
+					if priority, newOk := source2priority[newSource]; newOk {
 						newPriority = priority
 					}
-					existingPriority := int(^uint(0) >> 1)
-					//nolint:lll
-					if priority, existingOk := source2priority[existingCustomFields[constants.CustomFieldSourceName].(string)]; existingOk {
+					existingPriority := math.MaxInt
+					if priority, existingOk := source2priority[existingSource]; existingOk {
 						existingPriority = priority
 					}
 					return newPriority <= existingPriority

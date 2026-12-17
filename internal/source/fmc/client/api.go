@@ -73,9 +73,7 @@ func (fmcc FMCClient) authenticateOnce() (string, string, error) {
 	accessToken := res.Header.Get("X-auth-access-token")
 	refreshToken := res.Header.Get("X-auth-refresh-token")
 	if accessToken == "" || refreshToken == "" {
-		return "", "", fmt.Errorf(
-			"failed extracting access and refresh tokens from response",
-		) //nolint:goerr113
+		return "", "", fmt.Errorf("failed extracting access and refresh tokens from response")
 	}
 	return accessToken, refreshToken, nil
 }

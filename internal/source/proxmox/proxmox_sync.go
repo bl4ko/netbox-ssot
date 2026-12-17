@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"sort"
 	"strconv"
@@ -15,6 +16,15 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/utils"
 	"github.com/luthermonson/go-proxmox"
 )
+
+const mbPerGB = 1000
+
+func clampUint64ToInt(v uint64) int {
+	if v > math.MaxInt {
+		return math.MaxInt
+	}
+	return int(v)
+}
 
 func parseDiskSizeMiB(item string) int {
 	if !strings.Contains(item, "size") {
@@ -296,7 +306,46 @@ func (ps *ProxmoxSource) syncVMs(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
+func (ps *ProxmoxSource) parseVMDisks(
+	vmName string,
+	busName string,
+	disks map[string]string,
+) ([]*objects.VirtualDisk, int) {
+	var result []*objects.VirtualDisk
+	totalSizeMiB := 0
+	for _, disk := range disks {
+		diskData := strings.Split(disk, ",")
+		diskName := diskData[0]
+		diskSize := 0
+		for _, item := range diskData[1:] {
+			if sz := parseDiskSizeMiB(item); sz > 0 {
+				diskSize = sz
+				totalSizeMiB += sz
+			}
+		}
+		if diskSize == 0 {
+			continue
+		}
+		ps.Logger.Debugf(
+			ps.Ctx,
+			"vm.Name: %s adding %s disk: %s/%d",
+			vmName,
+			busName,
+			diskName,
+			diskSize,
+		)
+		result = append(result, &objects.VirtualDisk{
+			NetboxObject: objects.NetboxObject{
+				Description: diskName,
+			},
+			Name: diskName,
+			Size: diskSize,
+		})
+	}
+	return result, totalSizeMiB
+}
+
+func (ps *ProxmoxSource) syncVM(
 	nbi *inventory.NetboxInventory,
 	vm *proxmox.VirtualMachine,
 	nbHost *objects.Device,
@@ -360,165 +409,22 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 
 	vmDisks := make([]*objects.VirtualDisk, 0)
 	vmTotalDiskSizeMiB := 0
-
-	if len(vm.VirtualMachineConfig.VirtIOs) > 0 {
-		for _, disk := range vm.VirtualMachineConfig.VirtIOs {
-			diskData := strings.Split(disk, ",")
-			diskName := diskData[0]
-			diskSize := 0
-
-			for index, item := range diskData {
-				if index == 0 {
-					continue
-				}
-
-				if sz := parseDiskSizeMiB(item); sz > 0 {
-					diskSize = sz
-					vmTotalDiskSizeMiB += sz
-				}
-			}
-
-			if diskSize == 0 {
-				continue
-			}
-
-			ps.Logger.Debugf(
-				ps.Ctx,
-				"vm.Name: %s adding virtios disk: %s/%d",
-				vm.Name,
-				diskName,
-				diskSize,
-			)
-
-			vmDisks = append(vmDisks, &objects.VirtualDisk{
-				NetboxObject: objects.NetboxObject{
-					Description: diskName,
-				},
-				Name: diskName,
-				Size: diskSize,
-			})
-		}
-	}
-
-	if len(vm.VirtualMachineConfig.SCSIs) > 0 {
-		for _, disk := range vm.VirtualMachineConfig.SCSIs {
-			diskData := strings.Split(disk, ",")
-			diskName := diskData[0]
-			diskSize := 0
-
-			for index, item := range diskData {
-				if index == 0 {
-					continue
-				}
-
-				if sz := parseDiskSizeMiB(item); sz > 0 {
-					diskSize = sz
-					vmTotalDiskSizeMiB += sz
-				}
-			}
-
-			if diskSize == 0 {
-				continue
-			}
-
-			ps.Logger.Debugf(
-				ps.Ctx,
-				"vm.Name: %s adding scsi disk: %s/%d",
-				vm.Name,
-				diskName,
-				diskSize,
-			)
-
-			vmDisks = append(vmDisks, &objects.VirtualDisk{
-				NetboxObject: objects.NetboxObject{
-					Description: diskName,
-				},
-				Name: diskName,
-				Size: diskSize,
-			})
-		}
-	}
-
-	if len(vm.VirtualMachineConfig.SATAs) > 0 {
-		for _, disk := range vm.VirtualMachineConfig.SATAs {
-			diskData := strings.Split(disk, ",")
-			diskName := diskData[0]
-			diskSize := 0
-
-			for index, item := range diskData {
-				if index == 0 {
-					continue
-				}
-
-				if sz := parseDiskSizeMiB(item); sz > 0 {
-					diskSize = sz
-					vmTotalDiskSizeMiB += sz
-				}
-			}
-
-			if diskSize == 0 {
-				continue
-			}
-
-			ps.Logger.Debugf(
-				ps.Ctx,
-				"vm.Name: %s adding sata disk: %s/%d",
-				vm.Name,
-				diskName,
-				diskSize,
-			)
-
-			vmDisks = append(vmDisks, &objects.VirtualDisk{
-				NetboxObject: objects.NetboxObject{
-					Description: diskName,
-				},
-				Name: diskName,
-				Size: diskSize,
-			})
-		}
-	}
-
-	if len(vm.VirtualMachineConfig.IDEs) > 0 {
-		for _, disk := range vm.VirtualMachineConfig.IDEs {
-			diskData := strings.Split(disk, ",")
-			diskName := diskData[0]
-			diskSize := 0
-
-			for index, item := range diskData {
-				if index == 0 {
-					continue
-				}
-
-				if sz := parseDiskSizeMiB(item); sz > 0 {
-					diskSize = sz
-					vmTotalDiskSizeMiB += sz
-				}
-			}
-
-			if diskSize == 0 {
-				continue
-			}
-
-			ps.Logger.Debugf(
-				ps.Ctx,
-				"vm.Name: %s adding ide disk: %s/%d",
-				vm.Name,
-				diskName,
-				diskSize,
-			)
-
-			vmDisks = append(vmDisks, &objects.VirtualDisk{
-				NetboxObject: objects.NetboxObject{
-					Description: diskName,
-				},
-				Name: diskName,
-				Size: diskSize,
-			})
-		}
+	for _, bus := range []struct {
+		name  string
+		disks map[string]string
+	}{
+		{"virtios", vm.VirtualMachineConfig.VirtIOs},
+		{"scsi", vm.VirtualMachineConfig.SCSIs},
+		{"sata", vm.VirtualMachineConfig.SATAs},
+		{"ide", vm.VirtualMachineConfig.IDEs},
+	} {
+		disks, totalMiB := ps.parseVMDisks(vm.Name, bus.name, bus.disks)
+		vmDisks = append(vmDisks, disks...)
+		vmTotalDiskSizeMiB += totalMiB
 	}
 
 	if vmTotalDiskSizeMiB == 0 {
-		vmTotalDiskSizeMiB = int((vm.MaxDisk / constants.GiB) * 1000) //nolint:gosec,mnd // MaxDisk/GiB fits in int
+		vmTotalDiskSizeMiB = clampUint64ToInt((vm.MaxDisk / constants.GiB) * mbPerGB)
 	}
 
 	ps.Logger.Debugf(
@@ -568,7 +474,7 @@ func (ps *ProxmoxSource) syncVM( //nolint:gocyclo
 		Host:     nbHost,
 		Platform: vmPlatform,
 		VCPUs:    float32(vm.CPUs),
-		Memory:   int(vm.MaxMem / constants.MiB), //nolint:gosec
+		Memory:   clampUint64ToInt(vm.MaxMem / constants.MiB),
 		Role:     vmRole,
 	}
 
@@ -811,8 +717,8 @@ func (ps *ProxmoxSource) syncContainers(nbi *inventory.NetboxInventory) error {
 					Cluster: ps.NetboxCluster,
 					Tenant:  vmTenant,
 					VCPUs:   float32(container.CPUs),
-					Memory:  int(container.MaxMem / constants.MiB),  //nolint:gosec
-					Disk:    int(container.MaxDisk / constants.GiB), //nolint:gosec
+					Memory:  clampUint64ToInt(container.MaxMem / constants.MiB),
+					Disk:    clampUint64ToInt(container.MaxDisk / constants.GiB),
 					Site:    nbHost.Site,
 					Name:    container.Name,
 					Status:  containerStatus,

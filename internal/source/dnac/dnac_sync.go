@@ -436,7 +436,7 @@ func (ds *DnacSource) syncDeviceInterface(
 
 func (ds *DnacSource) getDevice(deviceID string) (*objects.Device, error) {
 	if device, ok := ds.DeviceID2nbDevice.Load(deviceID); ok {
-		if ifaceDevice, ok := device.(*objects.Device); ok {
+		if ifaceDevice, ok := device.(*objects.Device); ok && ifaceDevice != nil {
 			return ifaceDevice, nil
 		}
 		return nil, fmt.Errorf("type assertion to *objects.Device failed for device %s", deviceID)
@@ -717,8 +717,11 @@ func (ds *DnacSource) syncMissingDevicePrimaryIPs(nbi *inventory.NetboxInventory
 				return true
 			}
 
-			nbDeviceAny, _ := ds.DeviceID2nbDevice.Load(dnacDeviceID)
-			nbDevice := nbDeviceAny.(*objects.Device) //nolint:forcetypeassert
+			nbDevice, err := ds.getDevice(dnacDeviceID)
+			if err != nil {
+				ds.Logger.Errorf(ds.Ctx, "get device %s: %s", dnacDeviceID, err)
+				return true
+			}
 
 			managementInterfaceStruct := &objects.Interface{
 				NetboxObject: objects.NetboxObject{

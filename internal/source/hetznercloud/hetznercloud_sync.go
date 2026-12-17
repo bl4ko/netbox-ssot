@@ -15,7 +15,7 @@ import (
 const mbPerGB = 1000
 
 func gbToMB(gb float32) int {
-	return int(gb * 1024) //nolint:mnd
+	return int(gb * constants.KiB)
 }
 
 func (hcs *Source) syncLocations(nbi *inventory.NetboxInventory) error {

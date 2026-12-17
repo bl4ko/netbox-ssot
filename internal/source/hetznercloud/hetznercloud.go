@@ -25,16 +25,15 @@ type Source struct {
 }
 
 func (hcs *Source) Init() error {
-	opts := make([]hcloud.ClientOption, 0, 2) //nolint:mnd
-	opts = append(opts, hcloud.WithToken(hcs.SourceConfig.APIToken))
-
 	httpClient, err := utils.NewHTTPClient(hcs.SourceConfig.ValidateCert, hcs.SourceConfig.CAFile)
 	if err != nil {
 		return fmt.Errorf("creating HTTP client: %s", err)
 	}
-	opts = append(opts, hcloud.WithHTTPClient(httpClient))
 
-	client := hcloud.NewClient(opts...)
+	client := hcloud.NewClient(
+		hcloud.WithToken(hcs.SourceConfig.APIToken),
+		hcloud.WithHTTPClient(httpClient),
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
