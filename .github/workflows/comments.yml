@@ -16,4 +16,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: bl4ko/shared-actions/comment-ratchet@ef7fa6bf6cd0b6bb3f77ff311ec358861286b39a # main
+      - uses: bl4ko/shared-actions/comment-ratchet@21f795dbd664ea285bfce1d709eb6c50425791a4 # main
