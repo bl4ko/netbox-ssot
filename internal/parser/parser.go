@@ -175,7 +175,7 @@ type SourceConfig struct {
 	CustomFieldMappings             utils.RegexRelations `yaml:"customFieldMappings"`
 }
 
-func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error { //nolint:gocyclo
+func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	type realSourceConfig struct {
 		Name                            string               `yaml:"name"`
 		Type                            constants.SourceType `yaml:"type"`
@@ -282,116 +282,35 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	sc.ClusterType = rawMarshal.ClusterType
 	sc.ClusterGroupName = rawMarshal.ClusterGroupName
 
-	if len(rawMarshal.DatacenterClusterGroupRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.DatacenterClusterGroupRelations)
-		if err != nil {
-			return fmt.Errorf("%s.datacenterClusterGroupRelations: %s", rawMarshal.Name, err)
-		}
-		sc.DatacenterClusterGroupRelations = utils.ConvertStringsToRegexPairs(
-			rawMarshal.DatacenterClusterGroupRelations,
-		)
+	regexRelations := []struct {
+		field string
+		raw   []string
+		dst   *utils.RegexRelations
+	}{
+		{"datacenterClusterGroupRelations", rawMarshal.DatacenterClusterGroupRelations, &sc.DatacenterClusterGroupRelations},
+		{"hostSiteRelations", rawMarshal.HostSiteRelations, &sc.HostSiteRelations},
+		{"hostRoleRelations", rawMarshal.HostRoleRelations, &sc.HostRoleRelations},
+		{"clusterSiteRelations", rawMarshal.ClusterSiteRelations, &sc.ClusterSiteRelations},
+		{"clusterTenantRelations", rawMarshal.ClusterTenantRelations, &sc.ClusterTenantRelations},
+		{"hostTenantRelations", rawMarshal.HostTenantRelations, &sc.HostTenantRelations},
+		{"vmTenantRelations", rawMarshal.VMTenantRelations, &sc.VMTenantRelations},
+		{"vmRoleRelations", rawMarshal.VMRoleRelations, &sc.VMRoleRelations},
+		{"vlanGroupRelations", rawMarshal.VlanGroupRelations, &sc.VlanGroupRelations},
+		{"vlanTenantRelations", rawMarshal.VlanTenantRelations, &sc.VlanTenantRelations},
+		{"vlanSiteRelations", rawMarshal.VlanSiteRelations, &sc.VlanSiteRelations},
+		{"ipVrfRelations", rawMarshal.IPVrfRelations, &sc.IPVrfRelations},
+		{"vlanGroupSiteRelations", rawMarshal.VlanGroupSiteRelations, &sc.VlanGroupSiteRelations},
+		{"wlanTenantRelations", rawMarshal.WlanTenantRelations, &sc.WlanTenantRelations},
+		{"customFieldMappings", rawMarshal.CustomFieldMappings, &sc.CustomFieldMappings},
 	}
-	if len(rawMarshal.HostSiteRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.HostSiteRelations)
-		if err != nil {
-			return fmt.Errorf("%s.hostSiteRelations: %s", rawMarshal.Name, err)
+	for _, rel := range regexRelations {
+		if len(rel.raw) == 0 {
+			continue
 		}
-		sc.HostSiteRelations = utils.ConvertStringsToRegexPairs(rawMarshal.HostSiteRelations)
-	}
-	if len(rawMarshal.HostRoleRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.HostRoleRelations)
-		if err != nil {
-			return fmt.Errorf("%s.hostRoleRelations: %s", rawMarshal.Name, err)
+		if err := utils.ValidateRegexRelations(rel.raw); err != nil {
+			return fmt.Errorf("%s.%s: %s", rawMarshal.Name, rel.field, err)
 		}
-		sc.HostRoleRelations = utils.ConvertStringsToRegexPairs(rawMarshal.HostRoleRelations)
-	}
-	if len(rawMarshal.ClusterSiteRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.ClusterSiteRelations)
-		if err != nil {
-			return fmt.Errorf("%s.clusterSiteRelations: %s", rawMarshal.Name, err)
-		}
-		sc.ClusterSiteRelations = utils.ConvertStringsToRegexPairs(rawMarshal.ClusterSiteRelations)
-	}
-	if len(rawMarshal.ClusterTenantRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.ClusterTenantRelations)
-		if err != nil {
-			return fmt.Errorf("%s.clusterTenantRelations: %s", rawMarshal.Name, err)
-		}
-		sc.ClusterTenantRelations = utils.ConvertStringsToRegexPairs(
-			rawMarshal.ClusterTenantRelations,
-		)
-	}
-	if len(rawMarshal.HostTenantRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.HostTenantRelations)
-		if err != nil {
-			return fmt.Errorf("%s.hostTenantRelations: %s", rawMarshal.Name, err)
-		}
-		sc.HostTenantRelations = utils.ConvertStringsToRegexPairs(rawMarshal.HostTenantRelations)
-	}
-	if len(rawMarshal.VMTenantRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.VMTenantRelations)
-		if err != nil {
-			return fmt.Errorf("%s.vmTenantRelations: %s", rawMarshal.Name, err)
-		}
-		sc.VMTenantRelations = utils.ConvertStringsToRegexPairs(rawMarshal.VMTenantRelations)
-	}
-	if len(rawMarshal.VMRoleRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.VMRoleRelations)
-		if err != nil {
-			return fmt.Errorf("%s.vmRoleRelations: %s", rawMarshal.Name, err)
-		}
-		sc.VMRoleRelations = utils.ConvertStringsToRegexPairs(rawMarshal.VMRoleRelations)
-	}
-	if len(rawMarshal.VlanGroupRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.VlanGroupRelations)
-		if err != nil {
-			return fmt.Errorf("%s.vlanGroupRelations: %v", rawMarshal.Name, err)
-		}
-		sc.VlanGroupRelations = utils.ConvertStringsToRegexPairs(rawMarshal.VlanGroupRelations)
-	}
-	if len(rawMarshal.VlanTenantRelations) > 0 {
-		err := utils.ValidateRegexRelations((rawMarshal.VlanTenantRelations))
-		if err != nil {
-			return fmt.Errorf("%s.vlanTenantRelations: %v", rawMarshal.Name, err)
-		}
-		sc.VlanTenantRelations = utils.ConvertStringsToRegexPairs(rawMarshal.VlanTenantRelations)
-	}
-	if len(rawMarshal.VlanSiteRelations) > 0 {
-		err := utils.ValidateRegexRelations((rawMarshal.VlanSiteRelations))
-		if err != nil {
-			return fmt.Errorf("%s.vlanSiteRelations: %v", rawMarshal.Name, err)
-		}
-		sc.VlanSiteRelations = utils.ConvertStringsToRegexPairs(rawMarshal.VlanSiteRelations)
-	}
-	if len(rawMarshal.IPVrfRelations) > 0 {
-		err := utils.ValidateRegexRelations(rawMarshal.IPVrfRelations)
-		if err != nil {
-			return fmt.Errorf("%s.ipVrfRelations: %v", rawMarshal.Name, err)
-		}
-		sc.IPVrfRelations = utils.ConvertStringsToRegexPairs(rawMarshal.IPVrfRelations)
-	}
-	if len(rawMarshal.VlanGroupSiteRelations) > 0 {
-		err := utils.ValidateRegexRelations((rawMarshal.VlanGroupSiteRelations))
-		if err != nil {
-			return fmt.Errorf("%s.vlanGroupSiteRelations: %v", rawMarshal.Name, err)
-		}
-		sc.VlanGroupSiteRelations = utils.ConvertStringsToRegexPairs(
-			rawMarshal.VlanGroupSiteRelations,
-		)
-	}
-	if len(rawMarshal.WlanTenantRelations) > 0 {
-		err := utils.ValidateRegexRelations((rawMarshal.WlanTenantRelations))
-		if err != nil {
-			return fmt.Errorf("%s.wlanTenantRelations: %v", rawMarshal.Name, err)
-		}
-		sc.WlanTenantRelations = utils.ConvertStringsToRegexPairs(rawMarshal.WlanTenantRelations)
-	}
-	if len(rawMarshal.CustomFieldMappings) > 0 {
-		err := utils.ValidateRegexRelations((rawMarshal.CustomFieldMappings))
-		if err != nil {
-			return fmt.Errorf("%s.customFieldMappings: %v", rawMarshal.Name, err)
-		}
-		sc.CustomFieldMappings = utils.ConvertStringsToRegexPairs(rawMarshal.CustomFieldMappings)
+		*rel.dst = utils.ConvertStringsToRegexPairs(rel.raw)
 	}
 	return nil
 }
@@ -538,121 +457,142 @@ func validateNetboxConfig(config *Config) error {
 	return nil
 }
 
-//nolint:gocyclo
 func validateSourceConfig(config *Config) error {
 	for i := range config.Sources {
-		externalSource := &config.Sources[i]
-		externalSourceStr := externalSource.Name
-		if externalSource.Name == "" {
-			return fmt.Errorf("source name: cannot be empty")
+		if err := validateSingleSourceConfig(&config.Sources[i]); err != nil {
+			return err
 		}
-		switch externalSource.Type {
-		case constants.Ovirt:
-		case constants.Vmware:
-		case constants.Dnac:
-		case constants.Proxmox:
-		case constants.PaloAlto:
-		case constants.Fortigate:
-		case constants.FMC:
-		case constants.IOSXE:
-		case constants.F5:
-		case constants.HetznerCloud:
-		case constants.OpenStack:
-			if externalSource.ProjectName == "" && externalSource.TenantName == "" &&
-				externalSource.ProjectID == "" && externalSource.TenantID == "" {
-				return fmt.Errorf(
-					"%s: at least one of projectName, tenantName, projectID, or tenantID is required for OpenStack",
-					externalSourceStr,
-				)
-			}
-			if externalSource.DomainName == "" && externalSource.DomainID == "" {
-				return fmt.Errorf("%s: at least one of domainName or domainID is required for OpenStack", externalSourceStr)
-			}
-		default:
-			return fmt.Errorf("%s.type is not valid", externalSourceStr)
-		}
-		if externalSource.HTTPScheme == "" {
-			externalSource.HTTPScheme = "https"
-		} else if externalSource.HTTPScheme != HTTP && externalSource.HTTPScheme != HTTPS {
-			return fmt.Errorf(
-				"%s.httpScheme: must be either http or https. Is %s",
-				externalSourceStr,
-				string(externalSource.HTTPScheme),
-			)
-		}
-		if externalSource.Hostname == "" && externalSource.Type != constants.HetznerCloud {
-			return fmt.Errorf("%s.hostname: cannot be empty", externalSourceStr)
-		}
-		if externalSource.Port == 0 {
-			externalSource.Port = 443
-		} else if externalSource.Port < 0 || externalSource.Port > 65535 {
-			return fmt.Errorf("%s.port: must be between 0 and 65535. Is %d", externalSourceStr, externalSource.Port)
-		}
-		tokenOnlySources := externalSource.Type == constants.Fortigate ||
-			externalSource.Type == constants.HetznerCloud
-		if externalSource.APIToken == "" && tokenOnlySources {
-			return fmt.Errorf(
-				"%s.apiToken is required for %s",
-				externalSourceStr,
-				externalSource.Type,
-			)
-		}
-		if externalSource.Username == "" && !tokenOnlySources {
-			return fmt.Errorf("%s.username: cannot be empty", externalSourceStr)
-		}
-		if externalSource.Password == "" && !tokenOnlySources {
-			return fmt.Errorf("%s.password: cannot be empty", externalSourceStr)
-		}
-		if externalSource.Tag == "" {
-			externalSource.Tag = fmt.Sprintf("Source: %s", externalSource.Name)
-		}
-		if externalSource.TagColor == "" {
-			externalSource.TagColor = constants.SourceTagColorMap[externalSource.Type]
-		}
-		if externalSource.CAFile != "" {
-			if !externalSource.ValidateCert {
-				return fmt.Errorf("%s.caFile: cannot be set when validateCert is false", externalSourceStr)
-			}
-			if _, err := os.ReadFile(externalSource.CAFile); err != nil {
-				return fmt.Errorf("%s.caFile: %s", externalSourceStr, err)
-			}
-		}
-		if externalSource.KnownHostsFile != "" {
-			if _, err := os.ReadFile(externalSource.KnownHostsFile); err != nil {
-				return fmt.Errorf("%s.knownHostsFile: %s", externalSourceStr, err)
-			}
-		}
-		if externalSource.SSHConfigFile != "" {
-			if _, err := os.ReadFile(externalSource.SSHConfigFile); err != nil {
-				return fmt.Errorf("%s.sshConfigFile: %s", externalSourceStr, err)
-			}
-		}
-		if len(externalSource.IgnoredSubnets) > 0 {
-			for _, ignoredSubnet := range externalSource.IgnoredSubnets {
-				if !utils.VerifySubnet(ignoredSubnet) {
-					return fmt.Errorf(
-						"%s.ignoredSubnets: wrong format: %s",
-						externalSourceStr,
-						ignoredSubnet,
-					)
-				}
-			}
-		}
-		if len(externalSource.PermittedSubnets) > 0 {
-			for _, permittedSubnet := range externalSource.PermittedSubnets {
-				if !utils.VerifySubnet(permittedSubnet) {
-					return fmt.Errorf(
-						"%s.permittedSubnets: wrong format: %s",
-						externalSourceStr,
-						permittedSubnet,
-					)
-				}
-			}
-		}
+	}
+	return nil
+}
 
-		_, err := regexp.Compile(externalSource.InterfaceFilter)
-		if err != nil {
-			return fmt.Errorf("%s.interfaceFilter: wrong format: %s", externalSourceStr, err)
+func validateSingleSourceConfig(externalSource *SourceConfig) error {
+	externalSourceStr := externalSource.Name
+	if externalSource.Name == "" {
+		return fmt.Errorf("source name: cannot be empty")
+	}
+	if err := validateSourceType(externalSource); err != nil {
+		return err
+	}
+	if externalSource.HTTPScheme == "" {
+		externalSource.HTTPScheme = "https"
+	} else if externalSource.HTTPScheme != HTTP && externalSource.HTTPScheme != HTTPS {
+		return fmt.Errorf(
+			"%s.httpScheme: must be either http or https. Is %s",
+			externalSourceStr,
+			string(externalSource.HTTPScheme),
+		)
+	}
+	if externalSource.Hostname == "" && externalSource.Type != constants.HetznerCloud {
+		return fmt.Errorf("%s.hostname: cannot be empty", externalSourceStr)
+	}
+	if externalSource.Port == 0 {
+		externalSource.Port = 443
+	} else if externalSource.Port < 0 || externalSource.Port > 65535 {
+		return fmt.Errorf("%s.port: must be between 0 and 65535. Is %d", externalSourceStr, externalSource.Port)
+	}
+	if err := validateSourceAuth(externalSource); err != nil {
+		return err
+	}
+	if externalSource.Tag == "" {
+		externalSource.Tag = fmt.Sprintf("Source: %s", externalSource.Name)
+	}
+	if externalSource.TagColor == "" {
+		externalSource.TagColor = constants.SourceTagColorMap[externalSource.Type]
+	}
+	if err := validateSourceFiles(externalSource); err != nil {
+		return err
+	}
+	if err := validateSourceSubnets(externalSourceStr, "ignoredSubnets", externalSource.IgnoredSubnets); err != nil {
+		return err
+	}
+	if err := validateSourceSubnets(externalSourceStr, "permittedSubnets", externalSource.PermittedSubnets); err != nil {
+		return err
+	}
+	if _, err := regexp.Compile(externalSource.InterfaceFilter); err != nil {
+		return fmt.Errorf("%s.interfaceFilter: wrong format: %s", externalSourceStr, err)
+	}
+	return nil
+}
+
+func validateSourceType(externalSource *SourceConfig) error {
+	switch externalSource.Type {
+	case constants.Ovirt,
+		constants.Vmware,
+		constants.Dnac,
+		constants.Proxmox,
+		constants.PaloAlto,
+		constants.Fortigate,
+		constants.FMC,
+		constants.IOSXE,
+		constants.F5,
+		constants.HetznerCloud:
+		return nil
+	case constants.OpenStack:
+		if externalSource.ProjectName == "" && externalSource.TenantName == "" &&
+			externalSource.ProjectID == "" && externalSource.TenantID == "" {
+			return fmt.Errorf(
+				"%s: at least one of projectName, tenantName, projectID, or tenantID is required for OpenStack",
+				externalSource.Name,
+			)
+		}
+		if externalSource.DomainName == "" && externalSource.DomainID == "" {
+			return fmt.Errorf(
+				"%s: at least one of domainName or domainID is required for OpenStack",
+				externalSource.Name,
+			)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%s.type is not valid", externalSource.Name)
+	}
+}
+
+func validateSourceAuth(externalSource *SourceConfig) error {
+	tokenOnlySources := externalSource.Type == constants.Fortigate ||
+		externalSource.Type == constants.HetznerCloud
+	if externalSource.APIToken == "" && tokenOnlySources {
+		return fmt.Errorf(
+			"%s.apiToken is required for %s",
+			externalSource.Name,
+			externalSource.Type,
+		)
+	}
+	if externalSource.Username == "" && !tokenOnlySources {
+		return fmt.Errorf("%s.username: cannot be empty", externalSource.Name)
+	}
+	if externalSource.Password == "" && !tokenOnlySources {
+		return fmt.Errorf("%s.password: cannot be empty", externalSource.Name)
+	}
+	return nil
+}
+
+func validateSourceFiles(externalSource *SourceConfig) error {
+	if externalSource.CAFile != "" {
+		if !externalSource.ValidateCert {
+			return fmt.Errorf("%s.caFile: cannot be set when validateCert is false", externalSource.Name)
+		}
+		if _, err := os.ReadFile(externalSource.CAFile); err != nil {
+			return fmt.Errorf("%s.caFile: %s", externalSource.Name, err)
+		}
+	}
+	if externalSource.KnownHostsFile != "" {
+		if _, err := os.ReadFile(externalSource.KnownHostsFile); err != nil {
+			return fmt.Errorf("%s.knownHostsFile: %s", externalSource.Name, err)
+		}
+	}
+	if externalSource.SSHConfigFile != "" {
+		if _, err := os.ReadFile(externalSource.SSHConfigFile); err != nil {
+			return fmt.Errorf("%s.sshConfigFile: %s", externalSource.Name, err)
+		}
+	}
+	return nil
+}
+
+func validateSourceSubnets(sourceName, field string, subnets []string) error {
+	for _, subnet := range subnets {
+		if !utils.VerifySubnet(subnet) {
+			return fmt.Errorf("%s.%s: wrong format: %s", sourceName, field, subnet)
 		}
 	}
 	return nil

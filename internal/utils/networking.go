@@ -10,9 +10,10 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 )
 
+const dnsLookupTimeout = 2 * time.Second
+
 func ReverseLookup(ipAddress string) string {
-	TIMEOUT := 2 * time.Second //nolint:mnd
-	ctx, cancel := context.WithTimeout(context.Background(), TIMEOUT)
+	ctx, cancel := context.WithTimeout(context.Background(), dnsLookupTimeout)
 	defer cancel()
 
 	ipAddress = strings.Split(ipAddress, "/")[0]
@@ -28,8 +29,7 @@ func ReverseLookup(ipAddress string) string {
 }
 
 func Lookup(hostname string) string {
-	TIMEOUT := 2 * time.Second //nolint:mnd
-	ctx, cancel := context.WithTimeout(context.Background(), TIMEOUT)
+	ctx, cancel := context.WithTimeout(context.Background(), dnsLookupTimeout)
 	defer cancel()
 	resolver := &net.Resolver{}
 	addrs, err := resolver.LookupIPAddr(ctx, hostname)

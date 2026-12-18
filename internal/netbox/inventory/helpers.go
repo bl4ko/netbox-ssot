@@ -42,7 +42,7 @@ func (nbi *NetboxInventory) CreateDefaultVlanGroupForVlan(
 
 func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 	ipAddr *objects.IPAddress,
-) (constants.ContentType, string, string, error) { //nolint:unparam
+) (constants.ContentType, string, string) {
 	var ipIfaceType constants.ContentType
 	var ipIfaceName, ipIfaceParentName string
 	if ipAddr.AssignedObjectType != "" {
@@ -51,7 +51,7 @@ func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 			ipIfaceType = constants.ContentTypeDcimDevice
 			ipIface := nbi.GetInterfaceByID(ipAddr.AssignedObjectID)
 			if ipIface == nil {
-				return "", "", "", nil
+				return "", "", ""
 			}
 			ipIfaceName = ipIface.Name
 			if ipIface.Device != nil {
@@ -61,7 +61,7 @@ func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 			ipIfaceType = constants.ContentTypeVirtualizationVirtualMachine
 			ipIface := nbi.GetVMInterfaceByID(ipAddr.AssignedObjectID)
 			if ipIface == nil {
-				return "", "", "", nil
+				return "", "", ""
 			}
 			ipIfaceName = ipIface.Name
 			if ipIface.VM != nil {
@@ -74,10 +74,10 @@ func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 				ipAddr.Address,
 				ipAddr.AssignedObjectType,
 			)
-			return "", "", "", nil
+			return "", "", ""
 		}
 	}
-	return ipIfaceType, ipIfaceName, ipIfaceParentName, nil
+	return ipIfaceType, ipIfaceName, ipIfaceParentName
 }
 
 func (nbi *NetboxInventory) getIndexValuesForMACAddress(

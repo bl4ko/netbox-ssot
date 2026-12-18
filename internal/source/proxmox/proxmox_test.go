@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -429,5 +430,26 @@ func TestSyncContainerNetworksPrimaryIPAndStatus(t *testing.T) {
 	}
 	if got := patchNestedID(*vmPatch, "primary_ip6"); got != wantV6ID {
 		t.Errorf("primary_ip6 = %d, want %d (global IPv6, not fe80::)", got, wantV6ID)
+	}
+}
+
+func TestClampUint64ToInt(t *testing.T) {
+	tests := []struct {
+		name  string
+		input uint64
+		want  int
+	}{
+		{"zero", 0, 0},
+		{"normal value", 4096, 4096},
+		{"max int", uint64(math.MaxInt), math.MaxInt},
+		{"overflow clamped", math.MaxUint64, math.MaxInt},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := clampUint64ToInt(tt.input); got != tt.want {
+				t.Errorf("clampUint64ToInt(%d) = %d, want %d", tt.input, got, tt.want)
+			}
+		})
 	}
 }

@@ -1658,3 +1658,63 @@ func TestAddMapDiffSanitizesExistingSelectCustomFields(t *testing.T) {
 		t.Errorf("environment should be sanitized to \"tech\", got %v (%T)", cf["environment"], cf["environment"])
 	}
 }
+
+func TestHasPriorityOverNonStringSourceField(t *testing.T) {
+	t.Parallel()
+	source2priority := map[string]int{
+		"high": 0,
+		"low":  1,
+	}
+
+	tests := []struct {
+		name           string
+		newSource      interface{}
+		existingSource interface{}
+		want           bool
+	}{
+		{
+			name:           "non-string new source",
+			newSource:      42,
+			existingSource: "high",
+			want:           true,
+		},
+		{
+			name:           "non-string existing source",
+			newSource:      "low",
+			existingSource: map[string]string{"name": "high"},
+			want:           true,
+		},
+		{
+			name:           "both non-string sources",
+			newSource:      1,
+			existingSource: 2,
+			want:           true,
+		},
+		{
+			name:           "valid string sources lower priority loses",
+			newSource:      "low",
+			existingSource: "high",
+			want:           false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			newObj := objects.NetboxObject{
+				CustomFields: map[string]interface{}{
+					constants.CustomFieldSourceName: tt.newSource,
+				},
+			}
+			existingObj := objects.NetboxObject{
+				CustomFields: map[string]interface{}{
+					constants.CustomFieldSourceName: tt.existingSource,
+				},
+			}
+			got := hasPriorityOver(reflect.ValueOf(newObj), reflect.ValueOf(existingObj), source2priority)
+			if got != tt.want {
+				t.Errorf("hasPriorityOver() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

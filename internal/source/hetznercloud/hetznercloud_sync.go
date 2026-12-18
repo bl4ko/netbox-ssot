@@ -12,10 +12,8 @@ import (
 	"github.com/hetznercloud/hcloud-go/v2/hcloud"
 )
 
-const mbPerGB = 1000
-
 func gbToMB(gb float32) int {
-	return int(gb * 1024) //nolint:mnd
+	return int(gb * (constants.GiB / constants.MiB))
 }
 
 func (hcs *Source) syncLocations(nbi *inventory.NetboxInventory) error {
@@ -158,7 +156,7 @@ func (hcs *Source) syncServer(
 		Platform: netboxPlatform,
 		VCPUs:    float32(server.ServerType.Cores),
 		Memory:   gbToMB(server.ServerType.Memory),
-		Disk:     server.ServerType.Disk * mbPerGB,
+		Disk:     server.ServerType.Disk * constants.MBPerGB,
 	}
 
 	netboxVM, err := nbi.AddVM(hcs.Ctx, vm)

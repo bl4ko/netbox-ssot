@@ -473,7 +473,76 @@ func (vc *VmwareSource) syncHostPhysicalNics(
 	return nil
 }
 
-//nolint:gocyclo
+func (vc *VmwareSource) collectHostPhysicalNicVlans(
+	nbi *inventory.NetboxInventory,
+	hostName string,
+	pnicName string,
+) (map[int]*objects.Vlan, error) {
+	vlanIDMap := map[int]*objects.Vlan{}
+	for portgroupName, portgroupData := range vc.Networks.HostPortgroups[hostName] {
+		if !slices.Contains(portgroupData.nics, pnicName) {
+			continue
+		}
+		if portgroupData.vlanID == 0 || portgroupData.vlanID > constants.MaxVID {
+			vlanIDMap[portgroupData.vlanID] = &objects.Vlan{Vid: portgroupData.vlanID}
+			continue
+		}
+		vlanName, hasKnownVlan := vc.Networks.Vid2Name[portgroupData.vlanID]
+		if !hasKnownVlan {
+			vlanName = portgroupName
+			if !strings.HasPrefix(vlanName, vc.SourceConfig.VlanPrefix) {
+				vlanName = fmt.Sprintf("%s%04d_%s", vc.SourceConfig.VlanPrefix, portgroupData.vlanID, vlanName)
+			}
+		}
+		vlanSite, err := common.MatchVlanToSite(vc.Ctx, nbi, vlanName, vc.SourceConfig.VlanSiteRelations)
+		if err != nil {
+			return nil, fmt.Errorf("match vlan to site: %s", err)
+		}
+		vlanGroup, err := common.MatchVlanToGroup(
+			vc.Ctx,
+			nbi,
+			vlanName,
+			vlanSite,
+			vc.SourceConfig.VlanGroupRelations,
+			vc.SourceConfig.VlanGroupSiteRelations,
+			"",
+		)
+		if err != nil {
+			return nil, fmt.Errorf("match vlan to group: %s", err)
+		}
+		vlan, vlanExists := nbi.GetVlan(vlanGroup.ID, portgroupData.vlanID)
+		if hasKnownVlan {
+			if vlanExists {
+				vlanIDMap[portgroupData.vlanID] = vlan
+			}
+			continue
+		}
+		if !vlanExists {
+			vlanTenant, err := common.MatchVlanToTenant(vc.Ctx, nbi, vlanName, vc.SourceConfig.VlanTenantRelations)
+			if err != nil {
+				return nil, fmt.Errorf("match vlan to tenant: %s", err)
+			}
+			vlanStruct := &objects.Vlan{
+				NetboxObject: objects.NetboxObject{
+					Tags: vc.GetSourceTags(),
+				},
+				Status: &objects.VlanStatusActive,
+				Name:   vlanName,
+				Site:   vlanSite,
+				Vid:    portgroupData.vlanID,
+				Tenant: vlanTenant,
+				Group:  vlanGroup,
+			}
+			vlan, err = nbi.AddVlan(vc.Ctx, vlanStruct)
+			if err != nil {
+				return nil, fmt.Errorf("add vlan %+v: %s", vlanStruct, err)
+			}
+		}
+		vlanIDMap[portgroupData.vlanID] = vlan
+	}
+	return vlanIDMap, nil
+}
+
 func (vc *VmwareSource) collectHostPhysicalNicData(
 	nbi *inventory.NetboxInventory,
 	nbHost *objects.Device,
@@ -519,85 +588,9 @@ func (vc *VmwareSource) collectHostPhysicalNicData(
 		}
 	}
 
-	vlanIDMap := map[int]*objects.Vlan{}
-	for portgroupName, portgroupData := range vc.Networks.HostPortgroups[nbHost.Name] {
-		if slices.Contains(portgroupData.nics, pnicName) {
-			if portgroupData.vlanID == 0 || portgroupData.vlanID > 4094 {
-				vlanIDMap[portgroupData.vlanID] = &objects.Vlan{Vid: portgroupData.vlanID}
-				continue
-			}
-			if vlanName, ok := vc.Networks.Vid2Name[portgroupData.vlanID]; ok {
-				vlanSite, err := common.MatchVlanToSite(
-					vc.Ctx,
-					nbi,
-					vlanName,
-					vc.SourceConfig.VlanSiteRelations,
-				)
-				if err != nil {
-					return nil, "", fmt.Errorf("match vlan to site: %s", err)
-				}
-				vlanGroup, err := common.MatchVlanToGroup(
-					vc.Ctx,
-					nbi,
-					vlanName,
-					vlanSite,
-					vc.SourceConfig.VlanGroupRelations,
-					vc.SourceConfig.VlanGroupSiteRelations,
-					"",
-				)
-				if err != nil {
-					return nil, "", fmt.Errorf("match vlan to group: %s", err)
-				}
-				vlan, vlanExists := nbi.GetVlan(vlanGroup.ID, portgroupData.vlanID)
-				if vlanExists {
-					vlanIDMap[portgroupData.vlanID] = vlan
-				}
-			} else {
-				vlanName := portgroupName
-				if !strings.HasPrefix(vlanName, vc.SourceConfig.VlanPrefix) {
-					vlanName = fmt.Sprintf("%s%04d_%s", vc.SourceConfig.VlanPrefix, portgroupData.vlanID, vlanName)
-				}
-				vlanSite, err := common.MatchVlanToSite(vc.Ctx, nbi, vlanName, vc.SourceConfig.VlanSiteRelations)
-				if err != nil {
-					return nil, "", fmt.Errorf("match vlan to site: %s", err)
-				}
-				vlanGroup, err := common.MatchVlanToGroup(
-					vc.Ctx,
-					nbi,
-					vlanName,
-					vlanSite,
-					vc.SourceConfig.VlanGroupRelations,
-					vc.SourceConfig.VlanGroupSiteRelations,
-					"",
-				)
-				if err != nil {
-					return nil, "", fmt.Errorf("match vlan to group: %s", err)
-				}
-				vlanTenant, err := common.MatchVlanToTenant(vc.Ctx, nbi, vlanName, vc.SourceConfig.VlanTenantRelations)
-				if err != nil {
-					return nil, "", fmt.Errorf("match vlan to tenant: %s", err)
-				}
-				newVlan, newVlanExists := nbi.GetVlan(vlanGroup.ID, portgroupData.vlanID)
-				if !newVlanExists {
-					vlanStruct := &objects.Vlan{
-						NetboxObject: objects.NetboxObject{
-							Tags: vc.GetSourceTags(),
-						},
-						Status: &objects.VlanStatusActive,
-						Name:   vlanName,
-						Site:   vlanSite,
-						Vid:    portgroupData.vlanID,
-						Tenant: vlanTenant,
-						Group:  vlanGroup,
-					}
-					newVlan, err = nbi.AddVlan(vc.Ctx, vlanStruct)
-					if err != nil {
-						return nil, "", fmt.Errorf("add vlan %+v: %s", vlanStruct, err)
-					}
-				}
-				vlanIDMap[portgroupData.vlanID] = newVlan
-			}
-		}
+	vlanIDMap, err := vc.collectHostPhysicalNicVlans(nbi, nbHost.Name, pnicName)
+	if err != nil {
+		return nil, "", err
 	}
 
 	var taggedVlanList []*objects.Vlan
@@ -605,18 +598,16 @@ func (vc *VmwareSource) collectHostPhysicalNicData(
 		switch {
 		case len(vlanIDMap) == 1 && vlanIDMap[0] != nil:
 			pnicMode = &objects.InterfaceModeAccess
-		case vlanIDMap[4095] != nil:
+		case vlanIDMap[constants.TaggedVID] != nil:
 			pnicMode = &objects.InterfaceModeTaggedAll
 		default:
 			pnicMode = &objects.InterfaceModeTagged
 			taggedVlanList = []*objects.Vlan{}
-			if pnicMode == &objects.InterfaceModeTagged {
-				for vid, vlan := range vlanIDMap {
-					if vid == 0 {
-						continue
-					}
-					taggedVlanList = append(taggedVlanList, vlan)
+			for vid, vlan := range vlanIDMap {
+				if vid == 0 {
+					continue
 				}
+				taggedVlanList = append(taggedVlanList, vlan)
 			}
 		}
 	}
@@ -970,7 +961,78 @@ func (vc *VmwareSource) syncVMs(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
-//nolint:gocyclo
+func (vc *VmwareSource) extractVMCustomFields(
+	nbi *inventory.NetboxInventory,
+	customValues []types.BaseCustomFieldValue,
+) ([]string, []string, string, map[string]interface{}, error) {
+	var vmOwners []string
+	var vmOwnerEmails []string
+	var vmDescription string
+	vmCustomFields := map[string]interface{}{}
+	for _, field := range customValues {
+		strField, ok := field.(*types.CustomFieldStringValue)
+		if !ok {
+			continue
+		}
+		fieldName := vc.CustomFieldID2Name[strField.Key]
+		if mappedField, ok := vc.SourceConfig.CustomFieldMappings.GetValue(fieldName); ok {
+			switch mappedField {
+			case "owner":
+				vmOwners = utils.SerializeOwners(strings.Split(strField.Value, ","))
+			case "email":
+				vmOwnerEmails = utils.SerializeEmails(strings.Split(strField.Value, ","))
+			case "description":
+				vmDescription = strings.TrimSpace(strField.Value)
+			}
+			continue
+		}
+		fieldName = utils.Alphanumeric(fieldName)
+		if _, ok := nbi.GetCustomField(fieldName); !ok {
+			customFieldStruct := &objects.CustomField{
+				Name:                  fieldName,
+				Type:                  objects.CustomFieldTypeText,
+				CustomFieldUIVisible:  &objects.CustomFieldUIVisibleIfSet,
+				CustomFieldUIEditable: &objects.CustomFieldUIEditableYes,
+				ObjectTypes:           []constants.ContentType{constants.ContentTypeVirtualizationVirtualMachine},
+			}
+			if _, err := nbi.AddCustomField(vc.Ctx, customFieldStruct); err != nil {
+				return nil, nil, "", nil, fmt.Errorf("vm's custom field %s: %s", fieldName, err)
+			}
+		}
+		vmCustomFields[fieldName] = strField.Value
+	}
+	vmCustomFields[constants.CustomFieldSourceName] = vc.SourceConfig.Name
+	return vmOwners, vmOwnerEmails, vmDescription, vmCustomFields, nil
+}
+
+func (vc *VmwareSource) resolveVMRole(
+	nbi *inventory.NetboxInventory,
+	vmHostName string,
+	isTemplate bool,
+) (*objects.DeviceRole, error) {
+	if len(vc.SourceConfig.VMRoleRelations) > 0 {
+		vmRole, err := common.MatchVMToRole(vc.Ctx, nbi, vmHostName, vc.SourceConfig.VMRoleRelations)
+		if err != nil {
+			return nil, fmt.Errorf("match vm to role: %s", err)
+		}
+		if vmRole != nil {
+			return vmRole, nil
+		}
+	}
+	if isTemplate {
+		vmRole, err := nbi.AddVMTemplateDeviceRole(vc.Ctx)
+		if err != nil {
+			return nil, fmt.Errorf("add template device role: %s", err)
+		}
+		return vmRole, nil
+	}
+	vmRole, err := nbi.AddVMDeviceRole(vc.Ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get vm device role: %s", err)
+	}
+	return vmRole, nil
+}
+
 func (vc *VmwareSource) syncVM(
 	nbi *inventory.NetboxInventory,
 	vmKey string,
@@ -990,26 +1052,9 @@ func (vc *VmwareSource) syncVM(
 	}
 	vmHostName := vc.Hosts[hostKey].Name
 
-	var vmRole *objects.DeviceRole
-	var err error
-	if len(vc.SourceConfig.VMRoleRelations) > 0 {
-		vmRole, err = common.MatchVMToRole(vc.Ctx, nbi, vmHostName, vc.SourceConfig.VMRoleRelations)
-		if err != nil {
-			return fmt.Errorf("match vm to role: %s", err)
-		}
-	}
-	if vmRole == nil {
-		if isTemplate {
-			vmRole, err = nbi.AddVMTemplateDeviceRole(vc.Ctx)
-			if err != nil {
-				return fmt.Errorf("add template device role: %s", err)
-			}
-		} else {
-			vmRole, err = nbi.AddVMDeviceRole(vc.Ctx)
-			if err != nil {
-				return fmt.Errorf("get vm device role: %s", err)
-			}
-		}
+	vmRole, err := vc.resolveVMRole(nbi, vmHostName, isTemplate)
+	if err != nil {
+		return err
 	}
 
 	vmTenant, err := common.MatchVMToTenant(vc.Ctx, nbi, vmName, vc.SourceConfig.VMTenantRelations)
@@ -1083,45 +1128,13 @@ func (vc *VmwareSource) syncVM(
 		)
 	}
 
-	var vmOwners []string
-	var vmOwnerEmails []string
-	var vmDescription string
-	vmCustomFields := map[string]interface{}{}
-	if len(vm.Summary.CustomValue) > 0 {
-		for _, field := range vm.Summary.CustomValue {
-			if field, ok := field.(*types.CustomFieldStringValue); ok {
-				fieldName := vc.CustomFieldID2Name[field.Key]
-
-				if mappedField, ok := vc.SourceConfig.CustomFieldMappings.GetValue(fieldName); ok {
-					switch mappedField {
-					case "owner":
-						vmOwners = utils.SerializeOwners(strings.Split(field.Value, ","))
-					case "email":
-						vmOwnerEmails = utils.SerializeEmails(strings.Split(field.Value, ","))
-					case "description":
-						vmDescription = strings.TrimSpace(field.Value)
-					}
-				} else {
-					fieldName = utils.Alphanumeric(fieldName)
-					if _, ok := nbi.GetCustomField(fieldName); !ok {
-						customFieldStruct := &objects.CustomField{
-							Name:                  fieldName,
-							Type:                  objects.CustomFieldTypeText,
-							CustomFieldUIVisible:  &objects.CustomFieldUIVisibleIfSet,
-							CustomFieldUIEditable: &objects.CustomFieldUIEditableYes,
-							ObjectTypes:           []constants.ContentType{constants.ContentTypeVirtualizationVirtualMachine},
-						}
-						_, err := nbi.AddCustomField(vc.Ctx, customFieldStruct)
-						if err != nil {
-							return fmt.Errorf("vm's custom field %s: %s", fieldName, err)
-						}
-					}
-					vmCustomFields[fieldName] = field.Value
-				}
-			}
-		}
+	vmOwners, vmOwnerEmails, vmDescription, vmCustomFields, err := vc.extractVMCustomFields(
+		nbi,
+		vm.Summary.CustomValue,
+	)
+	if err != nil {
+		return err
 	}
-	vmCustomFields[constants.CustomFieldSourceName] = vc.SourceConfig.Name
 
 	var vmComments string
 	if len(vmDescription) >= objects.MaxDescriptionLength {

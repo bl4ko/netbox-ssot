@@ -812,7 +812,73 @@ func (o *OVirtSource) matchHostParentAndChildNics(
 	return nil
 }
 
-//nolint:gocyclo
+func (o *OVirtSource) resolveHostNicVlan(
+	nbi *inventory.NetboxInventory,
+	nic *ovirtsdk4.HostNic,
+	networks *NetworkData,
+	dcName string,
+) (*objects.Vlan, error) {
+	vlan, exists := nic.Vlan()
+	if !exists || networks == nil {
+		return nil, nil
+	}
+	vlanID, exists := vlan.Id()
+	if !exists {
+		return nil, nil
+	}
+	vlanName := networks.Vid2Name[int(vlanID)]
+	vlanSite, err := common.MatchVlanToSite(
+		o.Ctx,
+		nbi,
+		vlanName,
+		o.SourceConfig.VlanSiteRelations,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("match vlan to site: %s", err)
+	}
+	vlanGroup, err := common.MatchVlanToGroup(
+		o.Ctx,
+		nbi,
+		vlanName,
+		vlanSite,
+		o.SourceConfig.VlanGroupRelations,
+		o.SourceConfig.VlanGroupSiteRelations,
+		dcName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	nicVlan, _ := nbi.GetVlan(vlanGroup.ID, int(vlanID))
+	return nicVlan, nil
+}
+
+func extractHostNicIP(
+	nicIP *ovirtsdk4.Ip,
+	defaultMask int,
+	configDefaultMask int,
+	bp ovirtsdk4.BootProtocol,
+	bpExists bool,
+) (hostIPData, bool, error) {
+	nicAddress, exists := nicIP.Address()
+	if !exists {
+		return hostIPData{}, false, nil
+	}
+	mask := defaultMask
+	if nicMask, exists := nicIP.Netmask(); exists {
+		var err error
+		mask, err = utils.MaskToBits(nicMask)
+		if err != nil {
+			return hostIPData{}, false, fmt.Errorf("mask to bits: %s", err)
+		}
+	} else if configDefaultMask > 0 {
+		mask = configDefaultMask
+	}
+	return hostIPData{
+		address: fmt.Sprintf("%s/%d", nicAddress, mask),
+		status:  ovirtBootProtocolToIPStatus(bp, bpExists),
+	}, true, nil
+}
+
 func (o *OVirtSource) collectHostNicsData(
 	nbHost *objects.Device,
 	nbi *inventory.NetboxInventory,
@@ -904,35 +970,9 @@ func (o *OVirtSource) collectHostNicsData(
 			}
 		}
 
-		var nicVlan *objects.Vlan
-		vlan, exists := nic.Vlan()
-		if exists && networks != nil {
-			vlanID, exists := vlan.Id()
-			if exists {
-				vlanName := networks.Vid2Name[int(vlanID)]
-				vlanSite, err := common.MatchVlanToSite(
-					o.Ctx,
-					nbi,
-					vlanName,
-					o.SourceConfig.VlanSiteRelations,
-				)
-				if err != nil {
-					return fmt.Errorf("match vlan to site: %s", err)
-				}
-				vlanGroup, err := common.MatchVlanToGroup(
-					o.Ctx,
-					nbi,
-					vlanName,
-					vlanSite,
-					o.SourceConfig.VlanGroupRelations,
-					o.SourceConfig.VlanGroupSiteRelations,
-					dcName,
-				)
-				if err != nil {
-					return err
-				}
-				nicVlan, _ = nbi.GetVlan(vlanGroup.ID, int(vlanID))
-			}
+		nicVlan, err := o.resolveHostNicVlan(nbi, nic, networks, dcName)
+		if err != nil {
+			return err
 		}
 
 		var nicTaggedVlans []*objects.Vlan
@@ -968,43 +1008,36 @@ func (o *OVirtSource) collectHostNicsData(
 			TaggedVlans: nicTaggedVlans,
 		}
 
-		var err error
 		if nicIPv4, exists := nic.Ip(); exists {
-			if nicAddress, exists := nicIPv4.Address(); exists {
-				mask := 32
-				if nicMask, exists := nicIPv4.Netmask(); exists {
-					mask, err = utils.MaskToBits(nicMask)
-					if err != nil {
-						return fmt.Errorf("mask to bits: %s", err)
-					}
-				} else if o.SourceConfig.DefaultIPv4MaskBits > 0 {
-					mask = o.SourceConfig.DefaultIPv4MaskBits
-				}
-				ipv4Address := fmt.Sprintf("%s/%d", nicAddress, mask)
-				bp4, bp4Exists := nic.BootProtocol()
-				nicID2IPv4[nicID] = hostIPData{
-					address: ipv4Address,
-					status:  ovirtBootProtocolToIPStatus(bp4, bp4Exists),
-				}
+			bp4, bp4Exists := nic.BootProtocol()
+			ipData, hasAddr, err := extractHostNicIP(
+				nicIPv4,
+				constants.MaxIPv4MaskBits,
+				o.SourceConfig.DefaultIPv4MaskBits,
+				bp4,
+				bp4Exists,
+			)
+			if err != nil {
+				return err
+			}
+			if hasAddr {
+				nicID2IPv4[nicID] = ipData
 			}
 		}
 		if nicIPv6, exists := nic.Ipv6(); exists {
-			if nicAddress, exists := nicIPv6.Address(); exists {
-				mask := 128
-				if nicMask, exists := nicIPv6.Netmask(); exists {
-					mask, err = utils.MaskToBits(nicMask)
-					if err != nil {
-						return fmt.Errorf("mask to bits: %s", err)
-					}
-				} else if o.SourceConfig.DefaultIPv6MaskBits > 0 {
-					mask = o.SourceConfig.DefaultIPv6MaskBits
-				}
-				ipv6Address := fmt.Sprintf("%s/%d", nicAddress, mask)
-				bp6, bp6Exists := nic.Ipv6BootProtocol()
-				nicID2IPv6[nicID] = hostIPData{
-					address: ipv6Address,
-					status:  ovirtBootProtocolToIPStatus(bp6, bp6Exists),
-				}
+			bp6, bp6Exists := nic.Ipv6BootProtocol()
+			ipData, hasAddr, err := extractHostNicIP(
+				nicIPv6,
+				constants.MaxIPv6MaskBits,
+				o.SourceConfig.DefaultIPv6MaskBits,
+				bp6,
+				bp6Exists,
+			)
+			if err != nil {
+				return err
+			}
+			if hasAddr {
+				nicID2IPv6[nicID] = ipData
 			}
 		}
 
@@ -1092,7 +1125,60 @@ func (o *OVirtSource) syncVMDisks(
 	return nil
 }
 
-//nolint:gocyclo
+func (o *OVirtSource) extractVMPlatform(
+	nbi *inventory.NetboxInventory,
+	vm *ovirtsdk4.Vm,
+) (*objects.Platform, error) {
+	vmOsType := constants.DefaultOSName
+	vmCPUArch := constants.DefaultCPUArch
+	vmOsVersion := constants.DefaultOSVersion
+	if guestOs, exists := vm.GuestOperatingSystem(); exists {
+		if guestOsType, exists := guestOs.Distribution(); exists {
+			vmOsType = guestOsType
+		}
+		if guestOsVersion, exists := guestOs.Version(); exists {
+			if osMajorVersion, exists := guestOsVersion.Major(); exists {
+				vmOsVersion = fmt.Sprintf("%d", osMajorVersion)
+			}
+		}
+		if guestArchitecture, exists := guestOs.Architecture(); exists {
+			vmCPUArch = guestArchitecture
+			if guestArchBits, ok := constants.Arch2Bit[guestArchitecture]; ok {
+				vmCPUArch = guestArchBits
+			}
+		}
+	} else if os, exists := vm.Os(); exists {
+		if ovirtOsType, exists := os.Type(); exists {
+			vmOsType = ovirtOsType
+		}
+		if ovirtOsVersion, exists := os.Version(); exists {
+			if osFullVersion, exists := ovirtOsVersion.FullVersion(); exists {
+				vmOsVersion = osFullVersion
+			}
+		}
+		if cpuData, exists := vm.Cpu(); exists {
+			if cpuArch, exists := cpuData.Architecture(); exists {
+				vmCPUArch = string(cpuArch)
+			}
+		}
+	}
+
+	platformName := utils.GeneratePlatformName(vmOsType, vmOsVersion, vmCPUArch)
+	platformStruct := &objects.Platform{
+		Name: platformName,
+		Slug: utils.Slugify(platformName),
+	}
+	vmPlatform, err := nbi.AddPlatform(o.Ctx, platformStruct)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"failed adding oVirt vm's Platform %v with error: %s",
+			platformStruct,
+			err,
+		)
+	}
+	return vmPlatform, nil
+}
+
 func (o *OVirtSource) extractVMData(
 	nbi *inventory.NetboxInventory,
 	vmID string,
@@ -1198,42 +1284,6 @@ func (o *OVirtSource) extractVMData(
 		vmComments = comments
 	}
 
-	var vmPlatform *objects.Platform
-	vmOsType := constants.DefaultOSName
-	vmCPUArch := constants.DefaultCPUArch
-	vmOsVersion := constants.DefaultOSVersion
-	if guestOs, exists := vm.GuestOperatingSystem(); exists {
-		if guestOsType, exists := guestOs.Distribution(); exists {
-			vmOsType = guestOsType
-		}
-		if guestOsVersion, exists := guestOs.Version(); exists {
-			if osMajorVersion, exists := guestOsVersion.Major(); exists {
-				vmOsVersion = fmt.Sprintf("%d", osMajorVersion)
-			}
-		}
-		if guestArchitecture, exists := guestOs.Architecture(); exists {
-			vmCPUArch = guestArchitecture
-			if guestArchBits, ok := constants.Arch2Bit[guestArchitecture]; ok {
-				vmCPUArch = guestArchBits
-			}
-		}
-	} else {
-		if os, exists := vm.Os(); exists {
-			if ovirtOsType, exists := os.Type(); exists {
-				vmOsType = ovirtOsType
-			}
-			if ovirtOsVersion, exists := os.Version(); exists {
-				if osFullVersion, exists := ovirtOsVersion.FullVersion(); exists {
-					vmOsVersion = osFullVersion
-				}
-			}
-			if cpuData, exists := vm.Cpu(); exists {
-				if cpuArch, exists := cpuData.Architecture(); exists {
-					vmCPUArch = string(cpuArch)
-				}
-			}
-		}
-	}
 	var vmRole *objects.DeviceRole
 	if len(o.SourceConfig.VMRoleRelations) > 0 {
 		vmRole, err = common.MatchVMToRole(o.Ctx, nbi, vmName, o.SourceConfig.VMRoleRelations)
@@ -1248,18 +1298,9 @@ func (o *OVirtSource) extractVMData(
 		}
 	}
 
-	platformName := utils.GeneratePlatformName(vmOsType, vmOsVersion, vmCPUArch)
-	platformStruct := &objects.Platform{
-		Name: platformName,
-		Slug: utils.Slugify(platformName),
-	}
-	vmPlatform, err = nbi.AddPlatform(o.Ctx, platformStruct)
+	vmPlatform, err := o.extractVMPlatform(nbi, vm)
 	if err != nil {
-		return nil, nil, fmt.Errorf(
-			"failed adding oVirt vm's Platform %v with error: %s",
-			platformStruct,
-			err,
-		)
+		return nil, nil, err
 	}
 
 	return &objects.VM{

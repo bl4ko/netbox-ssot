@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -225,16 +226,19 @@ func TestGetDevice(t *testing.T) {
 	}
 	ds.DeviceID2nbDevice.Store("device-1", expectedDevice)
 	ds.DeviceID2nbDevice.Store("device-bad-type", "not-a-device")
+	ds.DeviceID2nbDevice.Store("device-nil", (*objects.Device)(nil))
 
 	tests := []struct {
-		name     string
-		deviceID string
-		wantName string
-		wantErr  bool
+		name          string
+		deviceID      string
+		wantName      string
+		wantErr       bool
+		wantErrSubstr string
 	}{
-		{"existing device", "device-1", "switch-01", false},
-		{"non-existent device", "device-999", "", true},
-		{"wrong type in map", "device-bad-type", "", true},
+		{"existing device", "device-1", "switch-01", false, ""},
+		{"non-existent device", "device-999", "", true, "not found"},
+		{"wrong type in map", "device-bad-type", "", true, "type assertion"},
+		{"nil device pointer in map", "device-nil", "", true, "is nil"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -242,6 +246,9 @@ func TestGetDevice(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("getDevice(%q) error = %v, wantErr %v", tt.deviceID, err, tt.wantErr)
 				return
+			}
+			if tt.wantErrSubstr != "" && !strings.Contains(err.Error(), tt.wantErrSubstr) {
+				t.Errorf("getDevice(%q) error = %q, want substring %q", tt.deviceID, err.Error(), tt.wantErrSubstr)
 			}
 			if !tt.wantErr && got.Name != tt.wantName {
 				t.Errorf("getDevice(%q).Name = %q, want %q", tt.deviceID, got.Name, tt.wantName)
@@ -618,6 +625,48 @@ func TestDnacSourceDeviceDescriptionTruncation(t *testing.T) {
 			}
 			if comments != tt.wantComments {
 				t.Errorf("comments = %q, want %q", comments, tt.wantComments)
+			}
+		})
+	}
+}
+
+func TestSyncMissingDevicePrimaryIPsInvalidDeviceMapEntry(t *testing.T) {
+	tests := []struct {
+		name       string
+		storeValue bool
+		value      interface{}
+	}{
+		{
+			name:       "missing device in DeviceID2nbDevice",
+			storeValue: false,
+		},
+		{
+			name:       "wrong type in DeviceID2nbDevice",
+			storeValue: true,
+			value:      "not-a-device",
+		},
+		{
+			name:       "nil device pointer in DeviceID2nbDevice",
+			storeValue: true,
+			value:      (*objects.Device)(nil),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds := newTestDnacSource()
+			ds.Devices = map[string]dnac.ResponseDevicesGetDeviceListResponse{
+				"dev-1": {
+					ID:                  "dev-1",
+					ManagementIPAddress: "10.0.0.1",
+				},
+			}
+			ds.DeviceID2isMissingPrimaryIP.Store("dev-1", true)
+			if tt.storeValue {
+				ds.DeviceID2nbDevice.Store("dev-1", tt.value)
+			}
+			if err := ds.syncMissingDevicePrimaryIPs(nil); err != nil {
+				t.Fatalf("syncMissingDevicePrimaryIPs() error = %v, want nil", err)
 			}
 		})
 	}
