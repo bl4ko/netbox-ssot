@@ -881,6 +881,26 @@ func expandVlanPost(obj map[string]interface{}) {
 	}
 }
 
+func expandInterfacePost(obj map[string]interface{}) {
+	if deviceID, ok := obj["device"].(float64); ok {
+		obj["device"] = objects.Device{NetboxObject: objects.NetboxObject{ID: int(deviceID)}}
+	}
+	for _, field := range []string{"type", "mode"} {
+		if value, ok := obj[field].(string); ok {
+			obj[field] = objects.Choice{Value: value}
+		}
+	}
+	if vlanIDs, ok := obj["tagged_vlans"].([]interface{}); ok {
+		vlans := make([]objects.Vlan, 0, len(vlanIDs))
+		for _, vlanID := range vlanIDs {
+			if id, ok := vlanID.(float64); ok {
+				vlans = append(vlans, objects.Vlan{NetboxObject: objects.NetboxObject{ID: int(id)}})
+			}
+		}
+		obj["tagged_vlans"] = vlans
+	}
+}
+
 type mockEndpoint struct {
 	path     constants.APIPath
 	get      interface{}
@@ -929,6 +949,7 @@ func CreateMockServer() *httptest.Server {
 
 	postTransforms := map[constants.APIPath]func(map[string]interface{}){
 		constants.ContactAssignmentsAPIPath: expandContactAssignmentPost,
+		constants.InterfacesAPIPath:         expandInterfacePost,
 		constants.VlansAPIPath:              expandVlanPost,
 	}
 
