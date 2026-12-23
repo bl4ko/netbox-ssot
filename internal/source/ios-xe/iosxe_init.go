@@ -31,6 +31,18 @@ func (is *IOSXESource) initDeviceHardwareInfo(d *netconf.Driver) error {
 	return nil
 }
 
+func (is *IOSXESource) initDeviceVersion(d *netconf.Driver) error {
+	r, err := d.Get(versionFilter)
+	if err != nil {
+		return fmt.Errorf("error with version filter: %s", err)
+	}
+	err = xml.Unmarshal(r.RawResult, &is.VersionInfo)
+	if err != nil {
+		return fmt.Errorf("error with unmarshaling version info: %s", err)
+	}
+	return nil
+}
+
 func (is *IOSXESource) initInterfaces(d *netconf.Driver) error {
 	var ifaceReply interfaceReply
 	r, err := d.Get(interfaceFilter)

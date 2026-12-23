@@ -1,6 +1,8 @@
 package iosxe
 
 import (
+	"encoding/xml"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +10,7 @@ import (
 	"github.com/bl4ko/netbox-ssot/internal/netbox/objects"
 	"github.com/bl4ko/netbox-ssot/internal/parser"
 	"github.com/bl4ko/netbox-ssot/internal/source/common"
+	"github.com/bl4ko/netbox-ssot/internal/utils"
 	"github.com/scrapli/scrapligo/driver/netconf"
 	"github.com/scrapli/scrapligo/transport"
 )
@@ -103,6 +106,34 @@ func TestIOSXEPortSpeedToLinkSpeed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := iosxePortSpeedToLinkSpeed(tt.portSpeed); got != tt.want {
 				t.Errorf("iosxePortSpeedToLinkSpeed(%q) = %d, want %d", tt.portSpeed, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestVersionReplyPlatformName(t *testing.T) {
+	const replyFormat = `<rpc-reply xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="101">
+<data>%s</data></rpc-reply>`
+	tests := []struct {
+		name string
+		data string
+		want string
+	}{
+		{
+			name: "version",
+			data: `<native xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-native"><version>17.9</version></native>`,
+			want: "IOS-XE 17.9",
+		},
+		{name: "no version", data: "", want: "IOS-XE"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var reply versionReply
+			if err := xml.Unmarshal(fmt.Appendf(nil, replyFormat, tt.data), &reply); err != nil {
+				t.Fatalf("Unmarshal() error = %v", err)
+			}
+			if got := utils.GeneratePlatformName("IOS-XE", reply.Version, ""); got != tt.want {
+				t.Errorf("platform = %q, want %q", got, tt.want)
 			}
 		})
 	}
