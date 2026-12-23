@@ -12,6 +12,7 @@ linters:
     - durationcheck
     - errchkjson
     - errname
+    - forbidigo
     - forcetypeassert
     - gocheckcompilerdirectives
     - gochecknoinits
@@ -79,6 +80,9 @@ linters:
     rules:
       - path: (.+)\.go$
         text: G402
+      - path: ^(cmd/netbox-ssot/main\.go|benchmark/)
+        linters:
+          - forbidigo
     paths:
       - third_party$
       - builtin$
