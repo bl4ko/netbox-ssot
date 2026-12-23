@@ -2,6 +2,7 @@ FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f
 
 ARG TARGETOS
 ARG TARGETARCH
+ARG TARGETVARIANT
 ARG VERSION
 ARG CREATED
 ARG COMMIT
@@ -16,7 +17,7 @@ COPY ./internal ./internal
 
 COPY ./cmd ./cmd
 
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
   go build -trimpath -ldflags="-s -w \
   -X 'main.version=$VERSION' \
   -X 'main.commit=$COMMIT' \
