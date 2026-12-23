@@ -126,8 +126,6 @@ func TestValidonfig(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got = %+v\nwant %+v\n", got, want)
 	}
-
-	fmt.Printf("config: %v\n", got)
 }
 
 func TestParseValidConfigs(t *testing.T) {
@@ -162,11 +160,10 @@ func TestParseValidConfigs(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.filename, func(t *testing.T) {
 			filename := filepath.Join("../../testdata/parser", tc.filename)
-			config, err := ParseConfig(filename)
+			_, err := ParseConfig(filename)
 			if err != nil {
 				t.Errorf("error parsing config: %s", err)
 			}
-			fmt.Println(config.Logger)
 		})
 	}
 }
