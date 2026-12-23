@@ -2,6 +2,7 @@ package vmware
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,8 +45,25 @@ func (vc *VmwareSource) syncTags(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
+func (vc *VmwareSource) isVlanFiltered(portgroupName string) bool {
+	if vc.SourceConfig.VlanFilter == "" ||
+		!regexp.MustCompile(vc.SourceConfig.VlanFilter).MatchString(portgroupName) {
+		return false
+	}
+	vc.Logger.Debugf(
+		vc.Ctx,
+		"port group %q is filtered out with vlanFilter %q",
+		portgroupName,
+		vc.SourceConfig.VlanFilter,
+	)
+	return true
+}
+
 func (vc *VmwareSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 	for dvpgID, dvpg := range vc.Networks.DistributedVirtualPortgroups {
+		if vc.isVlanFiltered(dvpg.Name) {
+			continue
+		}
 		vlanSite, err := common.MatchVlanToSite(
 			vc.Ctx,
 			nbi,
@@ -485,6 +503,9 @@ func (vc *VmwareSource) collectHostPhysicalNicVlans(
 		}
 		if portgroupData.vlanID == 0 || portgroupData.vlanID > constants.MaxVID {
 			vlanIDMap[portgroupData.vlanID] = &objects.Vlan{Vid: portgroupData.vlanID}
+			continue
+		}
+		if vc.isVlanFiltered(portgroupName) {
 			continue
 		}
 		vlanName, hasKnownVlan := vc.Networks.Vid2Name[portgroupData.vlanID]

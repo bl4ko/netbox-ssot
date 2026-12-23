@@ -387,6 +387,10 @@ func TestParseConfigInvalidConfigs(t *testing.T) {
 			expectedErr: "wrong.vlanGroupSiteRelations: invalid regex: (wrong(), in relation: (wrong() = wwrong",
 		},
 		{
+			filename:    "invalid_config49.yaml",
+			expectedErr: "wrong.vlanFilter: wrong format: error parsing regexp: missing closing ): `($a[ba]`",
+		},
+		{
 			filename:    "invalid_config1111.yaml",
 			expectedErr: "open ../../testdata/parser/invalid_config1111.yaml: no such file or directory",
 		},

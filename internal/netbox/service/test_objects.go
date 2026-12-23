@@ -872,6 +872,15 @@ func expandContactAssignmentPost(obj map[string]interface{}) {
 	}
 }
 
+func expandVlanPost(obj map[string]interface{}) {
+	if groupID, ok := obj["group"].(float64); ok {
+		obj["group"] = objects.VlanGroup{NetboxObject: objects.NetboxObject{ID: int(groupID)}}
+	}
+	if status, ok := obj["status"].(string); ok {
+		obj["status"] = objects.VlanStatus{Choice: objects.Choice{Value: status}}
+	}
+}
+
 type mockEndpoint struct {
 	path     constants.APIPath
 	get      interface{}
@@ -920,6 +929,7 @@ func CreateMockServer() *httptest.Server {
 
 	postTransforms := map[constants.APIPath]func(map[string]interface{}){
 		constants.ContactAssignmentsAPIPath: expandContactAssignmentPost,
+		constants.VlansAPIPath:              expandVlanPost,
 	}
 
 	for _, ep := range endpoints {

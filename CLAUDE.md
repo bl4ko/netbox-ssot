@@ -141,6 +141,7 @@ sources:
     ignoredSubnets: []
     permittedSubnets: []
     interfaceFilter: ""           # regex
+    vlanFilter: ""                # regex, vmware only
     collectArpData: false
     ignoreAssetTags: false
     ignoreSerialNumbers: false

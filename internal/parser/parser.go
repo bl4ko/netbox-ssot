@@ -129,6 +129,7 @@ type SourceConfig struct {
 	IgnoredSubnets      []string             `yaml:"ignoredSubnets"`
 	PermittedSubnets    []string             `yaml:"permittedSubnets"`
 	InterfaceFilter     string               `yaml:"interfaceFilter"`
+	VlanFilter          string               `yaml:"vlanFilter"`
 	CollectArpData      bool                 `yaml:"collectArpData"`
 	CAFile              string               `yaml:"caFile"`
 	KnownHostsFile      string               `yaml:"knownHostsFile"`
@@ -193,6 +194,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		IgnoredSubnets                  []string             `yaml:"ignoredSubnets"`
 		PermittedSubnets                []string             `yaml:"permittedSubnets"`
 		InterfaceFilter                 string               `yaml:"interfaceFilter"`
+		VlanFilter                      string               `yaml:"vlanFilter"`
 		CollectArpData                  bool                 `yaml:"collectArpData"`
 		CAFile                          string               `yaml:"caFile"`
 		KnownHostsFile                  string               `yaml:"knownHostsFile"`
@@ -255,6 +257,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	sc.IgnoredSubnets = rawMarshal.IgnoredSubnets
 	sc.PermittedSubnets = rawMarshal.PermittedSubnets
 	sc.InterfaceFilter = rawMarshal.InterfaceFilter
+	sc.VlanFilter = rawMarshal.VlanFilter
 	sc.CollectArpData = rawMarshal.CollectArpData
 	sc.CAFile = rawMarshal.CAFile
 	sc.KnownHostsFile = rawMarshal.KnownHostsFile
@@ -511,6 +514,9 @@ func validateSingleSourceConfig(externalSource *SourceConfig) error {
 	}
 	if _, err := regexp.Compile(externalSource.InterfaceFilter); err != nil {
 		return fmt.Errorf("%s.interfaceFilter: wrong format: %s", externalSourceStr, err)
+	}
+	if _, err := regexp.Compile(externalSource.VlanFilter); err != nil {
+		return fmt.Errorf("%s.vlanFilter: wrong format: %s", externalSourceStr, err)
 	}
 	return nil
 }
