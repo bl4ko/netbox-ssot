@@ -2,6 +2,7 @@ package vmware
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,8 +45,25 @@ func (vc *VmwareSource) syncTags(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
+func (vc *VmwareSource) isVlanFiltered(portgroupName string) bool {
+	if vc.SourceConfig.VlanFilter == "" ||
+		!regexp.MustCompile(vc.SourceConfig.VlanFilter).MatchString(portgroupName) {
+		return false
+	}
+	vc.Logger.Debugf(
+		vc.Ctx,
+		"port group %q is filtered out with vlanFilter %q",
+		portgroupName,
+		vc.SourceConfig.VlanFilter,
+	)
+	return true
+}
+
 func (vc *VmwareSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 	for dvpgID, dvpg := range vc.Networks.DistributedVirtualPortgroups {
+		if vc.isVlanFiltered(dvpg.Name) {
+			continue
+		}
 		vlanSite, err := common.MatchVlanToSite(
 			vc.Ctx,
 			nbi,
@@ -76,7 +94,7 @@ func (vc *VmwareSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 		if err != nil {
 			return fmt.Errorf("vlanTenant: %s", err)
 		}
-		if len(dvpg.VlanIDs) == 1 && len(dvpg.VlanIDRanges) == 0 && dvpg.VlanIDs[0] != 0 {
+		if dvpg.hasSingleVlan() {
 			vlanName := dvpg.Name
 			if !strings.HasPrefix(vlanName, vc.SourceConfig.VlanPrefix) {
 				vlanName = fmt.Sprintf("%s%04d_%s", vc.SourceConfig.VlanPrefix, dvpg.VlanIDs[0], vlanName)
@@ -103,6 +121,59 @@ func (vc *VmwareSource) syncNetworks(nbi *inventory.NetboxInventory) error {
 		}
 	}
 	return nil
+}
+
+func (vc *VmwareSource) matchVlanGroup(
+	nbi *inventory.NetboxInventory,
+	vlanName string,
+) (*objects.VlanGroup, error) {
+	vlanSite, err := common.MatchVlanToSite(vc.Ctx, nbi, vlanName, vc.SourceConfig.VlanSiteRelations)
+	if err != nil {
+		return nil, fmt.Errorf("match vlan to site: %s", err)
+	}
+	vlanGroup, err := common.MatchVlanToGroup(
+		vc.Ctx,
+		nbi,
+		vlanName,
+		vlanSite,
+		vc.SourceConfig.VlanGroupRelations,
+		vc.SourceConfig.VlanGroupSiteRelations,
+		"",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("match vlan to group: %s", err)
+	}
+	return vlanGroup, nil
+}
+
+func (vc *VmwareSource) matchTaggedVlans(
+	nbi *inventory.NetboxInventory,
+	portgroupName string,
+	vlanIDs []int,
+	ifaceSite *objects.Site,
+) ([]*objects.Vlan, error) {
+	trunkVlanGroup, err := vc.matchVlanGroup(nbi, portgroupName)
+	if err != nil {
+		return nil, err
+	}
+	taggedVlans := []*objects.Vlan{}
+	for _, vid := range vlanIDs {
+		vlanGroup := trunkVlanGroup
+		if vlanName, ok := vc.Networks.Vid2Name[vid]; ok {
+			vlanGroup, err = vc.matchVlanGroup(nbi, vlanName)
+			if err != nil {
+				return nil, err
+			}
+		}
+		vlan, ok := nbi.GetVlan(vlanGroup.ID, vid)
+		if !ok {
+			continue
+		}
+		if vlan.Site == nil || (ifaceSite != nil && vlan.Site.ID == ifaceSite.ID) {
+			taggedVlans = append(taggedVlans, vlan)
+		}
+	}
+	return taggedVlans, nil
 }
 
 func (vc *VmwareSource) syncDatacenters(nbi *inventory.NetboxInventory) error {
@@ -485,6 +556,9 @@ func (vc *VmwareSource) collectHostPhysicalNicVlans(
 		}
 		if portgroupData.vlanID == 0 || portgroupData.vlanID > constants.MaxVID {
 			vlanIDMap[portgroupData.vlanID] = &objects.Vlan{Vid: portgroupData.vlanID}
+			continue
+		}
+		if vc.isVlanFiltered(portgroupName) {
 			continue
 		}
 		vlanName, hasKnownVlan := vc.Networks.Vid2Name[portgroupData.vlanID]
@@ -878,37 +952,16 @@ func (vc *VmwareSource) collectHostVirtualNicData(
 		vnicUntaggedVlan, _ = nbi.GetVlan(vnicUntaggedVlanGroup.ID, vnicPortgroupVlanID)
 		vnicMode = &objects.InterfaceModeAccess
 	} else if vnicDvPortgroupData != nil {
-		for _, vnicDvPortgroupDataVlanID := range vnicDvPortgroupVlanIDs {
-			if vnicMode != &objects.InterfaceModeTagged {
-				break
-			}
-			if vnicDvPortgroupDataVlanID == 0 {
-				continue
-			}
-			vnicTaggedVlanSite, err := common.MatchVlanToSite(
-				vc.Ctx,
+		if vnicMode == &objects.InterfaceModeTagged {
+			var err error
+			vnicTaggedVlans, err = vc.matchTaggedVlans(
 				nbi,
-				vc.Networks.Vid2Name[vnicDvPortgroupDataVlanID],
-				vc.SourceConfig.VlanSiteRelations,
+				vnicDvPortgroupData.Name,
+				vnicDvPortgroupVlanIDs,
+				nbHost.Site,
 			)
 			if err != nil {
-				return nil, "", fmt.Errorf("match vlan to site: %s", err)
-			}
-			vnicTaggedVlanGroup, err := common.MatchVlanToGroup(
-				vc.Ctx,
-				nbi,
-				vc.Networks.Vid2Name[vnicDvPortgroupDataVlanID],
-				vnicTaggedVlanSite,
-				vc.SourceConfig.VlanGroupRelations,
-				vc.SourceConfig.VlanGroupSiteRelations,
-				"",
-			)
-			if err != nil {
-				return nil, "", fmt.Errorf("match vlan to vlan group: %s", err)
-			}
-			taggedVlan, taggedVlanExists := nbi.GetVlan(vnicTaggedVlanGroup.ID, vnicDvPortgroupDataVlanID)
-			if taggedVlanExists {
-				vnicTaggedVlans = append(vnicTaggedVlans, taggedVlan)
+				return nil, "", err
 			}
 		}
 	}
@@ -1490,12 +1543,16 @@ func (vc *VmwareSource) collectVMInterfaceData(
 				)
 			}
 			intUntaggedVlan, _ = nbi.GetVlan(nicUntaggedVlanGroup.ID, vidID)
-		} else {
-			intTaggedVlanList = []*objects.Vlan{}
-			for _, intNetworkVlanID := range intNetworkVlanIDs {
-				if intNetworkVlanID == 0 {
-					continue
-				}
+		} else if intMode == &objects.VMInterfaceModeTagged {
+			var err error
+			intTaggedVlanList, err = vc.matchTaggedVlans(
+				nbi,
+				intNetworkName,
+				intNetworkVlanIDs,
+				netboxVM.Site,
+			)
+			if err != nil {
+				return nicIPv4Addresses, nicIPv6Addresses, nil, "", err
 			}
 		}
 	}

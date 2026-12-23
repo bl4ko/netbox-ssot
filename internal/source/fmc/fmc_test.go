@@ -10,6 +10,10 @@ import (
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 	"github.com/bl4ko/netbox-ssot/internal/logger"
+	"github.com/bl4ko/netbox-ssot/internal/netbox/inventory"
+	"github.com/bl4ko/netbox-ssot/internal/netbox/objects"
+	"github.com/bl4ko/netbox-ssot/internal/netbox/service"
+	"github.com/bl4ko/netbox-ssot/internal/parser"
 	"github.com/bl4ko/netbox-ssot/internal/source/common"
 	"github.com/bl4ko/netbox-ssot/internal/source/fmc/client"
 )
@@ -171,5 +175,82 @@ func TestInitObjectsPreservesMultipleDomainsAndDevices(t *testing.T) {
 	}
 	if len(fmcs.DevicePhysicalIfaces["dev-1"]) != 1 || len(fmcs.DevicePhysicalIfaces["dev-2"]) != 1 {
 		t.Errorf("DevicePhysicalIfaces = %+v, want interfaces for both devices", fmcs.DevicePhysicalIfaces)
+	}
+}
+
+func TestSyncInterfaceAttributes(t *testing.T) {
+	const deviceUUID = "dev-1"
+	mockServer := service.CreateMockServer()
+	t.Cleanup(mockServer.Close)
+	service.MockNetboxClient.BaseURL = mockServer.URL
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatalf("logger: %v", err)
+	}
+	var physical, autoSpeed client.PhysicalInterfaceInfo
+	for raw, info := range map[string]*client.PhysicalInterfaceInfo{
+		`{"id":"p1","name":"Ethernet1/1","hardware":{"speed":"TEN_THOUSAND"}}`: &physical,
+		`{"id":"p2","name":"Ethernet1/2","hardware":{"speed":"AUTO"}}`:         &autoSpeed,
+	} {
+		if err := json.Unmarshal([]byte(raw), info); err != nil {
+			t.Fatalf("unmarshal physical interface: %v", err)
+		}
+	}
+	fmcs := &FMCSource{
+		Config: common.Config{
+			Logger:        l,
+			Ctx:           context.WithValue(context.Background(), constants.CtxSourceKey, "fmc-test"),
+			SourceConfig:  &parser.SourceConfig{Name: "fmc-test"},
+			SourceNameTag: &objects.Tag{Name: "fmc-test"},
+			SourceTypeTag: &objects.Tag{Name: "fmc"},
+		},
+		DevicePhysicalIfaces: map[string][]*client.PhysicalInterfaceInfo{deviceUUID: {&physical, &autoSpeed}},
+		DeviceEtherChannelIfaces: map[string][]*client.EtherChannelInterfaceInfo{
+			deviceUUID: {{ID: "e1", Name: "Port-channel1"}},
+		},
+		DeviceVlanIfaces: map[string][]*client.VLANInterfaceInfo{
+			deviceUUID: {{ID: "v1", Name: "Vlan3701", VID: 3701}, {ID: "v2", Name: "Vlan0"}},
+		},
+		Name2NBInterface: map[string]*objects.Interface{},
+	}
+	nbDevice := &objects.Device{NetboxObject: objects.NetboxObject{ID: 900}, Name: "fw-1"}
+	for _, syncFunc := range []func(*inventory.NetboxInventory, *objects.Device, string) error{
+		fmcs.syncPhysicalInterfaces, fmcs.syncEtherChannelInterfaces, fmcs.syncVlanInterfaces,
+	} {
+		if err := syncFunc(inventory.MockInventory, nbDevice, deviceUUID); err != nil {
+			t.Fatalf("sync interfaces: %v", err)
+		}
+	}
+
+	tests := []struct {
+		name      string
+		wantType  objects.InterfaceType
+		wantSpeed objects.InterfaceSpeed
+		wantMode  string
+		wantVlans int
+	}{
+		{name: "Ethernet1/1", wantType: objects.GE10SFPPInterfaceType, wantSpeed: objects.GBPS10},
+		{name: "Ethernet1/2", wantType: objects.OtherInterfaceType},
+		{name: "Port-channel1", wantType: objects.LAGInterfaceType},
+		{name: "Vlan3701", wantType: objects.VirtualInterfaceType, wantMode: "tagged", wantVlans: 1},
+		{name: "Vlan0", wantType: objects.VirtualInterfaceType},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			iface := fmcs.Name2NBInterface[tt.name]
+			if iface == nil {
+				t.Fatal("interface was not synced")
+			}
+			if iface.Type.Value != tt.wantType.Value || iface.Speed != tt.wantSpeed {
+				t.Errorf("type, speed = %s, %d, want %s, %d", iface.Type.Value, iface.Speed, tt.wantType.Value, tt.wantSpeed)
+			}
+			mode := ""
+			if iface.Mode != nil {
+				mode = iface.Mode.Value
+			}
+			if mode != tt.wantMode || len(iface.TaggedVlans) != tt.wantVlans {
+				t.Errorf("mode, vlans = %q, %d, want %q, %d", mode, len(iface.TaggedVlans), tt.wantMode, tt.wantVlans)
+			}
+		})
 	}
 }

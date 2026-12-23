@@ -453,3 +453,69 @@ func TestClampUint64ToInt(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncNodeNetworksInterfaceAttributes(t *testing.T) {
+	const nodeName = "pve1"
+	mockServer := service.CreateMockServer()
+	t.Cleanup(mockServer.Close)
+	service.MockNetboxClient.BaseURL = mockServer.URL
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatalf("logger: %v", err)
+	}
+	nbi := inventory.MockInventory
+	nbHost := &objects.Device{NetboxObject: objects.NetboxObject{ID: 901}, Name: nodeName}
+	ps := &ProxmoxSource{
+		Config: common.Config{
+			Logger:        l,
+			Ctx:           context.WithValue(context.Background(), constants.CtxSourceKey, "proxmox-test"),
+			SourceConfig:  &parser.SourceConfig{Name: "proxmox-test"},
+			SourceNameTag: &objects.Tag{Name: "proxmox-test"},
+			SourceTypeTag: &objects.Tag{Name: "proxmox"},
+		},
+		NetboxNodes: map[string]*objects.Device{nodeName: nbHost},
+		NodeIfaces: map[string][]*proxmox.NodeNetwork{nodeName: {
+			{Iface: "eno1", Type: "eth"},
+			{Iface: "bond0", Type: "bond"},
+			{Iface: "vmbr0", Type: "bridge"},
+			{Iface: "vmbr1", Type: "bridge", BridgeVLANAware: 1},
+			{Iface: "vmbr0.100", Type: "vlan", VLANID: "100"},
+			{Iface: "vmbr0.999", Type: "vlan", VLANID: "999"},
+		}},
+	}
+	if err := ps.syncNodeNetworks(nbi, &proxmox.Node{Name: nodeName}); err != nil {
+		t.Fatalf("syncNodeNetworks() error = %v", err)
+	}
+
+	tests := []struct {
+		name      string
+		wantType  objects.InterfaceType
+		wantMode  string
+		wantVlans int
+	}{
+		{name: "eno1", wantType: objects.OtherInterfaceType},
+		{name: "bond0", wantType: objects.LAGInterfaceType},
+		{name: "vmbr0", wantType: objects.BridgeInterfaceType},
+		{name: "vmbr1", wantType: objects.BridgeInterfaceType, wantMode: "tagged-all"},
+		{name: "vmbr0.100", wantType: objects.VirtualInterfaceType, wantMode: "tagged", wantVlans: 1},
+		{name: "vmbr0.999", wantType: objects.VirtualInterfaceType, wantMode: "tagged"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			iface, ok := nbi.GetInterface(tt.name, nbHost.ID)
+			if !ok {
+				t.Fatal("interface was not synced")
+			}
+			if iface.Type.Value != tt.wantType.Value {
+				t.Errorf("type = %s, want %s", iface.Type.Value, tt.wantType.Value)
+			}
+			mode := ""
+			if iface.Mode != nil {
+				mode = iface.Mode.Value
+			}
+			if mode != tt.wantMode || len(iface.TaggedVlans) != tt.wantVlans {
+				t.Errorf("mode, vlans = %q, %d, want %q, %d", mode, len(iface.TaggedVlans), tt.wantMode, tt.wantVlans)
+			}
+		})
+	}
+}

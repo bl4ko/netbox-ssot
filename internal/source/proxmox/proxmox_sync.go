@@ -225,6 +225,57 @@ func (ps *ProxmoxSource) syncNodes(nbi *inventory.NetboxInventory) error {
 	return nil
 }
 
+func proxmoxIfaceTypeToNetboxType(ifaceType string) *objects.InterfaceType {
+	switch ifaceType {
+	case "bridge", "OVSBridge":
+		return &objects.BridgeInterfaceType
+	case "bond", "OVSBond":
+		return &objects.LAGInterfaceType
+	case "vlan", "alias", "OVSIntPort", "vnet":
+		return &objects.VirtualInterfaceType
+	default:
+		return &objects.OtherInterfaceType
+	}
+}
+
+func (ps *ProxmoxSource) getNodeIfaceVlans(
+	nbi *inventory.NetboxInventory,
+	nodeNetwork *proxmox.NodeNetwork,
+	nodeSite *objects.Site,
+) (*objects.InterfaceMode, []*objects.Vlan, error) {
+	if nodeNetwork.BridgeVLANAware == 1 {
+		return &objects.InterfaceModeTaggedAll, nil, nil
+	}
+	if nodeNetwork.VLANID == "" {
+		return nil, nil, nil
+	}
+	vid, err := strconv.Atoi(nodeNetwork.VLANID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse vlan id: %s", err)
+	}
+	vlanSite, err := common.MatchVlanToSite(ps.Ctx, nbi, nodeNetwork.Iface, ps.SourceConfig.VlanSiteRelations)
+	if err != nil {
+		return nil, nil, fmt.Errorf("match vlan to site: %s", err)
+	}
+	vlanGroup, err := common.MatchVlanToGroup(
+		ps.Ctx,
+		nbi,
+		nodeNetwork.Iface,
+		vlanSite,
+		ps.SourceConfig.VlanGroupRelations,
+		ps.SourceConfig.VlanGroupSiteRelations,
+		"",
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("match vlan to group: %s", err)
+	}
+	vlan, ok := nbi.GetVlan(vlanGroup.ID, vid)
+	if !ok || (vlan.Site != nil && (nodeSite == nil || vlan.Site.ID != nodeSite.ID)) {
+		return &objects.InterfaceModeTagged, nil, nil
+	}
+	return &objects.InterfaceModeTagged, []*objects.Vlan{vlan}, nil
+}
+
 func (ps *ProxmoxSource) syncNodeNetworks(
 	nbi *inventory.NetboxInventory,
 	node *proxmox.Node,
@@ -244,14 +295,20 @@ func (ps *ProxmoxSource) syncNodeNetworks(
 			)
 			continue
 		}
-		_, err := nbi.AddInterface(ps.Ctx, &objects.Interface{
+		ifaceMode, taggedVlans, err := ps.getNodeIfaceVlans(nbi, nodeNetwork, nbHost.Site)
+		if err != nil {
+			return fmt.Errorf("vlans of host interface %s: %s", nodeNetwork.Iface, err)
+		}
+		_, err = nbi.AddInterface(ps.Ctx, &objects.Interface{
 			NetboxObject: objects.NetboxObject{
 				Tags: ps.GetSourceTags(),
 			},
-			Device: nbHost,
-			Name:   nodeNetwork.Iface,
-			Status: active,
-			Type:   &objects.OtherInterfaceType,
+			Device:      nbHost,
+			Name:        nodeNetwork.Iface,
+			Status:      active,
+			Type:        proxmoxIfaceTypeToNetboxType(nodeNetwork.Type),
+			Mode:        ifaceMode,
+			TaggedVlans: taggedVlans,
 		})
 		if err != nil {
 			return fmt.Errorf("add host interface: %s", err)
