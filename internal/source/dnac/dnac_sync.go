@@ -382,7 +382,7 @@ func (ds *DnacSource) syncDeviceInterface(
 		return nil
 	}
 
-	ifaceMode, ifaceAccessVlan, err := ds.getVlanModeAndAccessVlan(iface.PortMode, iface.VLANID)
+	ifaceMode, ifaceUntaggedVlan, err := ds.getVlanModeAndUntaggedVlan(iface.PortMode, iface.VLANID, iface.NativeVLANID)
 	if err != nil {
 		ds.Logger.Errorf(ds.Ctx, "%s", err)
 		return nil
@@ -403,8 +403,7 @@ func (ds *DnacSource) syncDeviceInterface(
 		Device:       ifaceDevice,
 		Type:         ifaceType,
 		Mode:         ifaceMode,
-		UntaggedVlan: ifaceAccessVlan,
-		TaggedVlans:  nil,
+		UntaggedVlan: ifaceUntaggedVlan,
 	})
 	if err != nil {
 		return fmt.Errorf("add device interface: %s", err)
@@ -507,8 +506,20 @@ func (ds *DnacSource) validateInterfaceName(ifaceName, ifaceID string) error {
 	return nil
 }
 
-func (ds *DnacSource) getVlanModeAndAccessVlan(
-	portMode, vlanID string,
+func (ds *DnacSource) getUntaggedVlan(vid int) (*objects.Vlan, error) {
+	storedVlan, ok := ds.VID2nbVlan.Load(vid)
+	if !ok {
+		return nil, nil
+	}
+	vlan, ok := storedVlan.(*objects.Vlan)
+	if !ok {
+		return nil, fmt.Errorf("type assertion to *objects.Vlan failed for vlan %d", vid)
+	}
+	return vlan, nil
+}
+
+func (ds *DnacSource) getVlanModeAndUntaggedVlan(
+	portMode, vlanID, nativeVlanID string,
 ) (*objects.InterfaceMode, *objects.Vlan, error) {
 	vid, err := strconv.Atoi(vlanID)
 	if err != nil {
@@ -517,16 +528,24 @@ func (ds *DnacSource) getVlanModeAndAccessVlan(
 
 	switch portMode {
 	case "access":
-		ifaceMode := &objects.InterfaceModeAccess
-		if accessVlan, ok := ds.VID2nbVlan.Load(vid); ok {
-			if ifaceAccessVlan, ok := accessVlan.(*objects.Vlan); ok {
-				return ifaceMode, ifaceAccessVlan, nil
-			}
-			return nil, nil, fmt.Errorf("type assertion to *objects.Vlan failed for vlan %d", vid)
+		accessVlan, err := ds.getUntaggedVlan(vid)
+		if err != nil {
+			return nil, nil, err
 		}
-		return ifaceMode, nil, nil
+		return &objects.InterfaceModeAccess, accessVlan, nil
 	case "trunk":
-		return &objects.InterfaceModeTagged, nil, nil
+		if nativeVlanID == "" {
+			return &objects.InterfaceModeTagged, nil, nil
+		}
+		nativeVid, err := strconv.Atoi(nativeVlanID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("can't parse native vid for iface %s", nativeVlanID)
+		}
+		nativeVlan, err := ds.getUntaggedVlan(nativeVid)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &objects.InterfaceModeTagged, nativeVlan, nil
 	case "dynamic_auto", "routed":
 		ds.Logger.Debugf(ds.Ctx, "vlan mode '%s' is not implemented yet", portMode)
 		return nil, nil, nil

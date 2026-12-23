@@ -229,6 +229,7 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 				Device:      nbDevice,
 				Status:      vlanIface.Enabled,
 				MTU:         vlanIface.MTU,
+				Mode:        fmcVlanMode(ifaceTaggedVlans),
 				TaggedVlans: ifaceTaggedVlans,
 				Type:        &objects.VirtualInterfaceType,
 			})
@@ -291,6 +292,36 @@ func (fmcs *FMCSource) syncVlanInterfaces(
 	return nil
 }
 
+func fmcSpeedToLinkSpeed(speed string) objects.InterfaceSpeed {
+	switch speed {
+	case "TEN":
+		return objects.MBPS10
+	case "HUNDRED":
+		return objects.MBPS100
+	case "THOUSAND":
+		return objects.GBPS1
+	case "TEN_THOUSAND":
+		return objects.GBPS10
+	case "TWENTY_FIVE_THOUSAND":
+		return objects.GBPS25
+	case "FORTY_THOUSAND":
+		return objects.GBPS40
+	case "HUNDRED_THOUSAND":
+		return objects.GBPS100
+	case "TWO_HUNDRED_THOUSAND":
+		return objects.GBPS200
+	default:
+		return 0
+	}
+}
+
+func fmcVlanMode(taggedVlans []*objects.Vlan) *objects.InterfaceMode {
+	if len(taggedVlans) == 0 {
+		return nil
+	}
+	return &objects.InterfaceModeTagged
+}
+
 func (fmcs *FMCSource) syncPhysicalInterfaces(
 	nbi *inventory.NetboxInventory,
 	nbDevice *objects.Device,
@@ -298,6 +329,14 @@ func (fmcs *FMCSource) syncPhysicalInterfaces(
 ) error {
 	if physicalIfaces, ok := fmcs.DevicePhysicalIfaces[deviceUUID]; ok {
 		for _, pIface := range physicalIfaces {
+			var ifaceSpeed objects.InterfaceSpeed
+			if pIface.Hardware != nil {
+				ifaceSpeed = fmcSpeedToLinkSpeed(pIface.Hardware.Speed)
+			}
+			ifaceType, ok := objects.IfaceSpeed2IfaceType[ifaceSpeed]
+			if !ok {
+				ifaceType = &objects.OtherInterfaceType
+			}
 			iface := &objects.Interface{
 				NetboxObject: objects.NetboxObject{
 					Description: pIface.Description,
@@ -310,7 +349,8 @@ func (fmcs *FMCSource) syncPhysicalInterfaces(
 				Device: nbDevice,
 				Status: pIface.Enabled,
 				MTU:    pIface.MTU,
-				Type:   &objects.OtherInterfaceType,
+				Type:   ifaceType,
+				Speed:  ifaceSpeed,
 			}
 			NBIface, err := nbi.AddInterface(fmcs.Ctx, iface)
 			if err != nil {
@@ -370,7 +410,7 @@ func (fmcs *FMCSource) syncEtherChannelInterfaces(
 				Device: nbDevice,
 				Status: eIface.Enabled,
 				MTU:    eIface.MTU,
-				Type:   &objects.OtherInterfaceType,
+				Type:   &objects.LAGInterfaceType,
 			})
 			if err != nil {
 				return fmt.Errorf("add ether channel interface: %s", err)
@@ -483,6 +523,7 @@ func (fmcs *FMCSource) syncSubInterfaces(
 				Device:          nbDevice,
 				Status:          subIface.Enabled,
 				MTU:             subIface.MTU,
+				Mode:            fmcVlanMode(ifaceTaggedVlans),
 				TaggedVlans:     ifaceTaggedVlans,
 				Type:            &objects.VirtualInterfaceType,
 			})

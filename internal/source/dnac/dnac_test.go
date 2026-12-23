@@ -156,7 +156,7 @@ func TestValidateInterfaceName(t *testing.T) {
 	}
 }
 
-func TestGetVlanModeAndAccessVlan(t *testing.T) {
+func TestGetVlanModeAndUntaggedVlan(t *testing.T) {
 	ds := newTestDnacSource()
 
 	tests := []struct {
@@ -205,13 +205,13 @@ func TestGetVlanModeAndAccessVlan(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			mode, _, err := ds.getVlanModeAndAccessVlan(tt.portMode, tt.vlanID)
+			mode, _, err := ds.getVlanModeAndUntaggedVlan(tt.portMode, tt.vlanID, "")
 			if (err != nil) != tt.wantErr {
-				t.Errorf("getVlanModeAndAccessVlan() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("getVlanModeAndUntaggedVlan() error = %v, wantErr %v", err, tt.wantErr)
 				return
 			}
 			if !tt.wantErr && mode != tt.wantMode {
-				t.Errorf("getVlanModeAndAccessVlan() mode = %v, want %v", mode, tt.wantMode)
+				t.Errorf("getVlanModeAndUntaggedVlan() mode = %v, want %v", mode, tt.wantMode)
 			}
 		})
 	}
@@ -257,7 +257,7 @@ func TestGetDevice(t *testing.T) {
 	}
 }
 
-func TestGetVlanModeAndAccessVlan_WithStoredVlan(t *testing.T) {
+func TestGetVlanModeAndUntaggedVlan_WithStoredVlan(t *testing.T) {
 	ds := newTestDnacSource()
 
 	storedVlan := &objects.Vlan{
@@ -267,7 +267,7 @@ func TestGetVlanModeAndAccessVlan_WithStoredVlan(t *testing.T) {
 	}
 	ds.VID2nbVlan.Store(100, storedVlan)
 
-	mode, vlan, err := ds.getVlanModeAndAccessVlan("access", "100")
+	mode, vlan, err := ds.getVlanModeAndUntaggedVlan("access", "100", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -279,10 +279,10 @@ func TestGetVlanModeAndAccessVlan_WithStoredVlan(t *testing.T) {
 	}
 }
 
-func TestGetVlanModeAndAccessVlan_AccessWithoutStoredVlan(t *testing.T) {
+func TestGetVlanModeAndUntaggedVlan_AccessWithoutStoredVlan(t *testing.T) {
 	ds := newTestDnacSource()
 
-	mode, vlan, err := ds.getVlanModeAndAccessVlan("access", "999")
+	mode, vlan, err := ds.getVlanModeAndUntaggedVlan("access", "999", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -291,6 +291,38 @@ func TestGetVlanModeAndAccessVlan_AccessWithoutStoredVlan(t *testing.T) {
 	}
 	if vlan != nil {
 		t.Errorf("vlan = %v, want nil (no stored vlan for VID 999)", vlan)
+	}
+}
+
+func TestGetVlanModeAndUntaggedVlan_TrunkNativeVlan(t *testing.T) {
+	ds := newTestDnacSource()
+	nativeVlan := &objects.Vlan{Name: "native", Vid: 20}
+	ds.VID2nbVlan.Store(20, nativeVlan)
+
+	tests := []struct {
+		name         string
+		nativeVlanID string
+		wantVlan     *objects.Vlan
+		wantErr      bool
+	}{
+		{name: "known native vlan", nativeVlanID: "20", wantVlan: nativeVlan},
+		{name: "unknown native vlan", nativeVlanID: "30"},
+		{name: "no native vlan", nativeVlanID: ""},
+		{name: "invalid native vlan", nativeVlanID: "abc", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mode, vlan, err := ds.getVlanModeAndUntaggedVlan("trunk", "1", tt.nativeVlanID)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && mode != &objects.InterfaceModeTagged {
+				t.Errorf("mode = %v, want tagged", mode)
+			}
+			if vlan != tt.wantVlan {
+				t.Errorf("vlan = %v, want %v", vlan, tt.wantVlan)
+			}
+		})
 	}
 }
 
