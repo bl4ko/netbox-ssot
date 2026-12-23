@@ -48,9 +48,9 @@ func (vc *VmwareSource) initNetworks(ctx context.Context, containerView *view.Co
 						vlanIDs = append(vlanIDs, constants.TaggedVID)
 						vlanIDRanges = append(vlanIDRanges, fmt.Sprintf("%d-%d", item.Start, item.End))
 					default:
+						vlanIDRanges = append(vlanIDRanges, fmt.Sprintf("%d-%d", item.Start, item.End))
 						for vlan := item.Start; vlan <= item.End; vlan++ {
 							vlanIDs = append(vlanIDs, int(vlan))
-							vlanIDRanges = append(vlanIDRanges, fmt.Sprintf("%d-%d", item.Start, item.End))
 						}
 					}
 				}
@@ -63,19 +63,16 @@ func (vc *VmwareSource) initNetworks(ctx context.Context, containerView *view.Co
 				return fmt.Errorf("unknown vlan info spec %T", v)
 			}
 
-			for _, vid := range vlanIDs {
-				if vid == constants.UntaggedVID || vid == constants.TaggedVID {
-					continue
-				}
-				vc.Networks.Vid2Name[vid] = dvpg.Config.Name
-			}
-
-			vc.Networks.DistributedVirtualPortgroups[dvpg.Config.Key] = &DistributedPortgroupData{
+			dvpgData := &DistributedPortgroupData{
 				Name:         dvpg.Config.Name,
 				VlanIDs:      vlanIDs,
 				VlanIDRanges: vlanIDRanges,
 				Private:      private,
 			}
+			if dvpgData.hasSingleVlan() {
+				vc.Networks.Vid2Name[vlanIDs[0]] = dvpg.Config.Name
+			}
+			vc.Networks.DistributedVirtualPortgroups[dvpg.Config.Key] = dvpgData
 		}
 	}
 	return nil

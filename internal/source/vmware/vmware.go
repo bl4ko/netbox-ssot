@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/bl4ko/netbox-ssot/internal/constants"
 	"github.com/bl4ko/netbox-ssot/internal/netbox/inventory"
 	"github.com/bl4ko/netbox-ssot/internal/netbox/objects"
 	"github.com/bl4ko/netbox-ssot/internal/source/common"
@@ -54,6 +55,11 @@ type DistributedPortgroupData struct {
 	VlanIDRanges []string
 	Private      bool
 	Tenant       *objects.Tenant
+}
+
+func (d *DistributedPortgroupData) hasSingleVlan() bool {
+	return len(d.VlanIDs) == 1 && len(d.VlanIDRanges) == 0 &&
+		d.VlanIDs[0] != constants.UntaggedVID && d.VlanIDs[0] != constants.TaggedVID
 }
 
 type HostVirtualSwitchData struct {
