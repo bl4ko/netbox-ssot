@@ -26,6 +26,12 @@ type systemReply struct {
 	DomainName string   `xml:"data>system>state>domain-name"`
 }
 
+type versionReply struct {
+	XMLName   xml.Name `xml:"urn:ietf:params:xml:ns:netconf:base:1.0 rpc-reply"`
+	MessageID string   `xml:"message-id,attr"`
+	Version   string   `xml:"data>native>version"`
+}
+
 type interfaceReply struct {
 	XMLName    xml.Name `xml:"urn:ietf:params:xml:ns:netconf:base:1.0 rpc-reply"`
 	MessageID  string   `xml:"message-id,attr"`

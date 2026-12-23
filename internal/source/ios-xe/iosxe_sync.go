@@ -99,7 +99,7 @@ func (is *IOSXESource) syncDevice(nbi *inventory.NetboxInventory) error {
 		return fmt.Errorf("match host to site: %s", err)
 	}
 
-	devicePlatformName := "IOS-XE"
+	devicePlatformName := utils.GeneratePlatformName("IOS-XE", is.VersionInfo.Version, "")
 	devicePlatform, err := nbi.AddPlatform(is.Ctx, &objects.Platform{
 		Name:         devicePlatformName,
 		Slug:         utils.Slugify(devicePlatformName),

@@ -16,6 +16,8 @@ const systemFilter = `<system xmlns="http://openconfig.net/yang/system">
 </system>
 `
 
+const versionFilter = `<native xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-native"><version/></native>`
+
 const interfaceFilter = `<interfaces xmlns="http://openconfig.net/yang/interfaces">
     <interface>
       <name/>

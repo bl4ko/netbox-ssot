@@ -19,6 +19,7 @@ type IOSXESource struct {
 
 	HardwareInfo hardwareReply
 	SystemInfo   systemReply
+	VersionInfo  versionReply
 	Interfaces   map[string]iface
 	ArpEntries   []arpEntry
 
@@ -62,6 +63,7 @@ func (is *IOSXESource) Init() error {
 	initFunctions := []func(*netconf.Driver) error{
 		is.initDeviceInfo,
 		is.initDeviceHardwareInfo,
+		is.initDeviceVersion,
 		is.initInterfaces,
 		is.initArpData,
 	}
