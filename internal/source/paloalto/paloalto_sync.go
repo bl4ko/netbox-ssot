@@ -119,7 +119,17 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error {
 	lags := make(map[string]*objects.Interface, len(pas.AggregateIfaces))
 	for _, iface := range pas.AggregateIfaces {
-		if iface.Name == "" || utils.FilterInterfaceName(iface.Name, pas.SourceConfig.InterfaceFilter) {
+		if iface.Name == "" {
+			pas.Logger.Debugf(pas.Ctx, "empty interface name. Skipping...")
+			continue
+		}
+		if utils.FilterInterfaceName(iface.Name, pas.SourceConfig.InterfaceFilter) {
+			pas.Logger.Debugf(
+				pas.Ctx,
+				"interface %s is filtered out with interface filter %s",
+				iface.Name,
+				pas.SourceConfig.InterfaceFilter,
+			)
 			continue
 		}
 		var vdcs []*objects.VirtualDeviceContext
@@ -140,7 +150,15 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 		if err != nil {
 			return fmt.Errorf("add aggregate interface %s: %w", iface.Name, err)
 		}
-		lags[iface.Name] = lag
+		if lag.Type != nil && lag.Type.Value == objects.LAGInterfaceType.Value {
+			lags[iface.Name] = lag
+		} else {
+			pas.Logger.Warningf(
+				pas.Ctx,
+				"aggregate interface %s exists in NetBox with non-LAG type; skipping LAG membership assignment",
+				iface.Name,
+			)
+		}
 		pas.syncIPs(nbi, lag, iface.StaticIps, nil)
 		if err := pas.syncSubInterfaces(nbi, iface.Name, lag); err != nil {
 			return err
@@ -213,6 +231,16 @@ func (pas *PaloAltoSource) syncSubInterfaces(
 	for _, subIface := range pas.Iface2SubIfaces[name] {
 		subIfaceName := subIface.Name
 		if subIfaceName == "" {
+			pas.Logger.Debugf(pas.Ctx, "empty interface name. Skipping...")
+			continue
+		}
+		if utils.FilterInterfaceName(subIfaceName, pas.SourceConfig.InterfaceFilter) {
+			pas.Logger.Debugf(
+				pas.Ctx,
+				"interface %s is filtered out with interface filter %s",
+				subIfaceName,
+				pas.SourceConfig.InterfaceFilter,
+			)
 			continue
 		}
 		var subIfaceVlan *objects.Vlan

@@ -112,6 +112,14 @@ func testInventory(t *testing.T, pas *PaloAltoSource) *inventory.NetboxInventory
 			_, _ = io.WriteString(w, `{"count":1,"results":[{"id":64,"name":"Jasper"}]}`)
 			return
 		}
+		if r.URL.Path == string(constants.InterfacesAPIPath) {
+			_, _ = io.WriteString(
+				w,
+				`{"count":1,"results":[{"id":99,"name":"ae5","device":{"id":37,"name":"test"},`+
+					`"type":{"value":"other","label":"Other"},"tags":[]}]}`,
+			)
+			return
+		}
 		if strings.TrimSuffix(r.URL.Path, "/") == "/api/status" {
 			_, _ = io.WriteString(w, `{"netbox-version":"4.2.10"}`)
 			return
@@ -126,7 +134,7 @@ func testInventory(t *testing.T, pas *PaloAltoSource) *inventory.NetboxInventory
 	}
 	pas.Logger = l
 	pas.Ctx = context.WithValue(t.Context(), constants.CtxSourceKey, "test")
-	pas.SourceConfig = &parser.SourceConfig{InterfaceFilter: "^ae8$"}
+	pas.SourceConfig = &parser.SourceConfig{InterfaceFilter: `^ae8$|^ae7\.99$`}
 	pas.SourceNameTag = &objects.Tag{Name: "test", Slug: "test"}
 	pas.SourceTypeTag = &objects.Tag{Name: "paloalto", Slug: "paloalto"}
 	pas.NBFirewall = &objects.Device{NetboxObject: objects.NetboxObject{ID: 37}, Name: "test"}
@@ -143,18 +151,21 @@ func TestSyncAggregateInterfaces(t *testing.T) {
 	fw := testFirewall(t, map[string]string{
 		"ethernet": `<entry name="ethernet1/5"><aggregate-group>ae7</aggregate-group></entry>
 <entry name="ethernet1/6"><aggregate-group>ae7</aggregate-group></entry>
+<entry name="ethernet1/7"><aggregate-group>ae5</aggregate-group></entry>
 <entry name="ethernet1/9"><layer3/></entry>`,
 		"ethernet/entry[@name='ethernet1/5']/layer3/units": "",
 		"ethernet/entry[@name='ethernet1/6']/layer3/units": "",
+		"ethernet/entry[@name='ethernet1/7']/layer3/units": "",
 		"ethernet/entry[@name='ethernet1/9']/layer3/units": `<entry name="ethernet1/9.81"><tag>81</tag></entry>`,
 		"aggregate-ethernet": `<entry name="ae7"><comment>Quartz</comment><layer3><mtu>1488</mtu>
 <ip><entry name="192.0.2.73/27"/></ip></layer3></entry>
-<entry name="ae8"><layer3/></entry><entry name="ae4"><layer3/></entry>`,
+<entry name="ae8"><layer3/></entry><entry name="ae4"><layer3/></entry><entry name="ae5"><layer3/></entry>`,
 		"aggregate-ethernet/entry[@name='ae7']/layer3/units": `<entry name="ae7.53"><tag>726</tag>
 <ip><entry name="198.51.100.87/28"/><entry name="203.0.113.42/29"/></ip></entry>
-<entry name="ae7.92"><tag>92</tag></entry>`,
+<entry name="ae7.92"><tag>92</tag></entry><entry name="ae7.99"><tag>99</tag></entry>`,
 		"aggregate-ethernet/entry[@name='ae8']/layer3/units": `<entry name="ae8.17"><tag>17</tag></entry>`,
 		"aggregate-ethernet/entry[@name='ae4']/layer3/units": "",
+		"aggregate-ethernet/entry[@name='ae5']/layer3/units": "",
 	})
 	var pas PaloAltoSource
 	if err := pas.initInterfaces(fw); err != nil {
@@ -188,7 +199,10 @@ func TestSyncAggregateInterfaces(t *testing.T) {
 			t.Errorf("%s missing LAG", name)
 		}
 	}
-	for _, name := range []string{"ae8", "ae8.17"} {
+	if get("ethernet1/7").LAG != nil {
+		t.Error("ethernet1/7 assigned to non-LAG interface")
+	}
+	for _, name := range []string{"ae8", "ae8.17", "ae7.99"} {
 		if _, ok := nbi.GetInterface(name, pas.NBFirewall.ID); ok {
 			t.Errorf("filtered interface %s created", name)
 		}
