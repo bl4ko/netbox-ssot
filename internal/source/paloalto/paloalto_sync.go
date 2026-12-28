@@ -117,6 +117,36 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 }
 
 func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error {
+	lags := make(map[string]*objects.Interface, len(pas.AggregateIfaces))
+	for _, iface := range pas.AggregateIfaces {
+		if iface.Name == "" || utils.FilterInterfaceName(iface.Name, pas.SourceConfig.InterfaceFilter) {
+			continue
+		}
+		var vdcs []*objects.VirtualDeviceContext
+		if vdc := pas.getVirtualDeviceContext(nbi, iface.Name); vdc != nil {
+			vdcs = []*objects.VirtualDeviceContext{vdc}
+		}
+		lag, err := nbi.AddInterface(pas.Ctx, &objects.Interface{
+			NetboxObject: objects.NetboxObject{
+				Tags:        pas.GetSourceTags(),
+				Description: iface.Comment,
+			},
+			Name:   iface.Name,
+			Type:   &objects.LAGInterfaceType,
+			Device: pas.NBFirewall,
+			MTU:    iface.Mtu,
+			Vdcs:   vdcs,
+		})
+		if err != nil {
+			return fmt.Errorf("add aggregate interface %s: %w", iface.Name, err)
+		}
+		lags[iface.Name] = lag
+		pas.syncIPs(nbi, lag, iface.StaticIps, nil)
+		if err := pas.syncSubInterfaces(nbi, iface.Name, lag); err != nil {
+			return err
+		}
+	}
+
 	for _, iface := range pas.Ifaces {
 		if iface.Name == "" {
 			pas.Logger.Debugf(pas.Ctx, "empty interface name. Skipping...")
@@ -157,6 +187,7 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 			Name:   iface.Name,
 			Type:   ifaceType,
 			Duplex: ifaceDuplex,
+			LAG:    lags[iface.AggregateGroup],
 			Device: pas.NBFirewall,
 			MTU:    iface.Mtu,
 			Speed:  ifaceLinkSpeed,
@@ -166,94 +197,102 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 			return fmt.Errorf("add interface %s", err)
 		}
 
-		if len(iface.StaticIps) > 0 {
-			pas.syncIPs(nbi, nbIface, iface.StaticIps, nil)
+		pas.syncIPs(nbi, nbIface, iface.StaticIps, nil)
+		if err := pas.syncSubInterfaces(nbi, iface.Name, nbIface); err != nil {
+			return err
 		}
+	}
+	return nil
+}
 
-		for _, subIface := range pas.Iface2SubIfaces[iface.Name] {
-			subIfaceName := subIface.Name
-			if subIfaceName == "" {
-				continue
+func (pas *PaloAltoSource) syncSubInterfaces(
+	nbi *inventory.NetboxInventory,
+	name string,
+	nbIface *objects.Interface,
+) error {
+	for _, subIface := range pas.Iface2SubIfaces[name] {
+		subIfaceName := subIface.Name
+		if subIfaceName == "" {
+			continue
+		}
+		var subIfaceVlan *objects.Vlan
+		subIfaceVlans := []*objects.Vlan{}
+		var subifaceMode *objects.InterfaceMode
+		if subIface.Tag != 0 {
+			vlanName := fmt.Sprintf("Vlan%d", subIface.Tag)
+			vlanSite, err := common.MatchVlanToSite(
+				pas.Ctx,
+				nbi,
+				vlanName,
+				pas.SourceConfig.VlanSiteRelations,
+			)
+			if err != nil {
+				return fmt.Errorf("match vlan to site: %s", err)
 			}
-			var subIfaceVlan *objects.Vlan
-			subIfaceVlans := []*objects.Vlan{}
-			var subifaceMode *objects.InterfaceMode
-			if subIface.Tag != 0 {
-				vlanName := fmt.Sprintf("Vlan%d", subIface.Tag)
-				vlanSite, err := common.MatchVlanToSite(
-					pas.Ctx,
-					nbi,
-					vlanName,
-					pas.SourceConfig.VlanSiteRelations,
-				)
-				if err != nil {
-					return fmt.Errorf("match vlan to site: %s", err)
-				}
-				vlanGroup, err := common.MatchVlanToGroup(
-					pas.Ctx,
-					nbi,
-					vlanName,
-					vlanSite,
-					pas.SourceConfig.VlanGroupRelations,
-					pas.SourceConfig.VlanGroupSiteRelations,
-					"",
-				)
-				if err != nil {
-					return fmt.Errorf("match vlan to group: %s", err)
-				}
-				vlanTenant, err := common.MatchVlanToTenant(
-					pas.Ctx,
-					nbi,
-					vlanName,
-					pas.SourceConfig.VlanTenantRelations,
-				)
-				if err != nil {
-					return fmt.Errorf("match vlan to tenant: %s", err)
-				}
-				vlanStruct := &objects.Vlan{
-					NetboxObject: objects.NetboxObject{
-						Tags:        pas.GetSourceTags(),
-						Description: subIface.Comment,
-					},
-					Status: &objects.VlanStatusActive,
-					Name:   fmt.Sprintf("Vlan%d", subIface.Tag),
-					Vid:    subIface.Tag,
-					Site:   vlanSite,
-					Tenant: vlanTenant,
-					Group:  vlanGroup,
-				}
-				subIfaceVlan, err = nbi.AddVlan(pas.Ctx, vlanStruct)
-				if err != nil {
-					return fmt.Errorf("add vlan %+v: %s", vlanStruct, err)
-				}
-				subIfaceVlans = append(subIfaceVlans, subIfaceVlan)
-				subifaceMode = &objects.InterfaceModeTagged
+			vlanGroup, err := common.MatchVlanToGroup(
+				pas.Ctx,
+				nbi,
+				vlanName,
+				vlanSite,
+				pas.SourceConfig.VlanGroupRelations,
+				pas.SourceConfig.VlanGroupSiteRelations,
+				"",
+			)
+			if err != nil {
+				return fmt.Errorf("match vlan to group: %s", err)
 			}
-			var vdcs []*objects.VirtualDeviceContext
-			if vdc := pas.getVirtualDeviceContext(nbi, subIfaceName); vdc != nil {
-				vdcs = []*objects.VirtualDeviceContext{vdc}
+			vlanTenant, err := common.MatchVlanToTenant(
+				pas.Ctx,
+				nbi,
+				vlanName,
+				pas.SourceConfig.VlanTenantRelations,
+			)
+			if err != nil {
+				return fmt.Errorf("match vlan to tenant: %s", err)
 			}
-			interfaceStruct := &objects.Interface{
+			vlanStruct := &objects.Vlan{
 				NetboxObject: objects.NetboxObject{
 					Tags:        pas.GetSourceTags(),
 					Description: subIface.Comment,
 				},
-				Name:            subIface.Name,
-				Type:            &objects.VirtualInterfaceType,
-				Device:          pas.NBFirewall,
-				Mode:            subifaceMode,
-				TaggedVlans:     subIfaceVlans,
-				ParentInterface: nbIface,
-				MTU:             subIface.Mtu,
-				Vdcs:            vdcs,
+				Status: &objects.VlanStatusActive,
+				Name:   fmt.Sprintf("Vlan%d", subIface.Tag),
+				Vid:    subIface.Tag,
+				Site:   vlanSite,
+				Tenant: vlanTenant,
+				Group:  vlanGroup,
 			}
-			nbSubIface, err := nbi.AddInterface(pas.Ctx, interfaceStruct)
+			subIfaceVlan, err = nbi.AddVlan(pas.Ctx, vlanStruct)
 			if err != nil {
-				return fmt.Errorf("add subinterface +%v: %s", interfaceStruct, err)
+				return fmt.Errorf("add vlan %+v: %s", vlanStruct, err)
 			}
-			if len(subIface.StaticIps) > 0 {
-				pas.syncIPs(nbi, nbSubIface, subIface.StaticIps, subIfaceVlan)
-			}
+			subIfaceVlans = append(subIfaceVlans, subIfaceVlan)
+			subifaceMode = &objects.InterfaceModeTagged
+		}
+		var vdcs []*objects.VirtualDeviceContext
+		if vdc := pas.getVirtualDeviceContext(nbi, subIfaceName); vdc != nil {
+			vdcs = []*objects.VirtualDeviceContext{vdc}
+		}
+		interfaceStruct := &objects.Interface{
+			NetboxObject: objects.NetboxObject{
+				Tags:        pas.GetSourceTags(),
+				Description: subIface.Comment,
+			},
+			Name:            subIface.Name,
+			Type:            &objects.VirtualInterfaceType,
+			Device:          pas.NBFirewall,
+			Mode:            subifaceMode,
+			TaggedVlans:     subIfaceVlans,
+			ParentInterface: nbIface,
+			MTU:             subIface.Mtu,
+			Vdcs:            vdcs,
+		}
+		nbSubIface, err := nbi.AddInterface(pas.Ctx, interfaceStruct)
+		if err != nil {
+			return fmt.Errorf("add subinterface +%v: %s", interfaceStruct, err)
+		}
+		if len(subIface.StaticIps) > 0 {
+			pas.syncIPs(nbi, nbSubIface, subIface.StaticIps, subIfaceVlan)
 		}
 	}
 	return nil
