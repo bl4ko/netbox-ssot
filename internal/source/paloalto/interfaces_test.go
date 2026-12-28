@@ -2,6 +2,7 @@ package paloalto
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -9,9 +10,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/PaloAltoNetworks/pango"
+	"github.com/PaloAltoNetworks/pango/netw/interface/aggregate"
+	"github.com/PaloAltoNetworks/pango/netw/interface/eth"
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 	"github.com/bl4ko/netbox-ssot/internal/logger"
 	"github.com/bl4ko/netbox-ssot/internal/netbox/inventory"
@@ -232,5 +236,255 @@ func TestSyncAggregateInterfaces(t *testing.T) {
 	}
 	if get("ae7") != lag || get("ae7.53") != child {
 		t.Error("unchanged aggregate or subinterface replaced")
+	}
+}
+
+func TestSyncAggregateDryRunPatchPreservesLAG(t *testing.T) {
+	var pas PaloAltoSource
+	nbi := testInventory(t, &pas)
+	pas.AggregateIfaces = []aggregate.Entry{{Name: "ae7", Mode: aggregate.ModeLayer3, Mtu: 1488}}
+	pas.Ifaces = map[string]eth.Entry{
+		"ethernet1/5": {Name: "ethernet1/5", Mode: eth.ModeAggregateGroup, AggregateGroup: "ae7"},
+	}
+	if err := pas.syncInterfaces(nbi); err != nil {
+		t.Fatal(err)
+	}
+	origLAG, ok := nbi.GetInterface("ae7", pas.NBFirewall.ID)
+	if !ok {
+		t.Fatal("missing initial ae7")
+	}
+	pas.AggregateIfaces[0].Mtu = 1500
+	pas.Ifaces["ethernet1/8"] = eth.Entry{
+		Name: "ethernet1/8", Mode: eth.ModeAggregateGroup, AggregateGroup: "ae7",
+	}
+	if err := pas.syncInterfaces(nbi); err != nil {
+		t.Fatal(err)
+	}
+	newMember, ok := nbi.GetInterface("ethernet1/8", pas.NBFirewall.ID)
+	if !ok || newMember.LAG == nil || newMember.LAG.ID != origLAG.ID {
+		t.Fatalf("new member missing LAG after MTU change in dry-run: %+v", newMember)
+	}
+}
+
+type fakeNetboxServer struct {
+	mu      sync.Mutex
+	ifaces  map[int]map[string]any
+	patches map[int][]map[string]any
+	nextID  int
+}
+
+func newFakeNetboxServer(t *testing.T, initial []map[string]any) (*fakeNetboxServer, *httptest.Server) {
+	t.Helper()
+	fs := &fakeNetboxServer{
+		ifaces:  make(map[int]map[string]any, len(initial)),
+		patches: make(map[int][]map[string]any),
+		nextID:  1000,
+	}
+	for _, iface := range initial {
+		id, ok := iface["id"].(int)
+		if !ok {
+			t.Fatalf("invalid interface id: %#v", iface["id"])
+		}
+		fs.ifaces[id] = iface
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fs.mu.Lock()
+		defer fs.mu.Unlock()
+		switch {
+		case strings.TrimSuffix(r.URL.Path, "/") == "/api/status":
+			_, _ = io.WriteString(w, `{"netbox-version":"4.2.10"}`)
+		case r.Method == http.MethodGet && r.URL.Path == string(constants.TagsAPIPath):
+			_, _ = io.WriteString(
+				w,
+				`{"count":3,"results":[`+
+					`{"id":1,"name":"`+constants.SsotTagName+`","slug":"netbox-ssot"},`+
+					`{"id":2,"name":"test","slug":"test"},`+
+					`{"id":3,"name":"paloalto","slug":"paloalto"}]}`,
+			)
+		case r.Method == http.MethodGet && r.URL.Path == string(constants.InterfacesAPIPath):
+			results := make([]map[string]any, 0, len(fs.ifaces))
+			for _, iface := range fs.ifaces {
+				results = append(results, iface)
+			}
+			if err := json.NewEncoder(w).Encode(map[string]any{"count": len(results), "results": results}); err != nil {
+				t.Errorf("encode interfaces: %v", err)
+			}
+		case r.Method == http.MethodGet:
+			_, _ = io.WriteString(w, `{"count":0,"results":[]}`)
+		case r.Method == http.MethodPost:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode POST %s: %v", r.URL.Path, err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			fs.nextID++
+			resp := map[string]any{"id": fs.nextID, "name": body["name"], "slug": body["slug"]}
+			w.WriteHeader(http.StatusCreated)
+			if err := json.NewEncoder(w).Encode(resp); err != nil {
+				t.Errorf("encode POST %s: %v", r.URL.Path, err)
+			}
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, string(constants.TagsAPIPath)):
+			if err := json.NewEncoder(w).Encode(map[string]any{
+				"id": 1, "name": constants.SsotTagName, "slug": "netbox-ssot",
+			}); err != nil {
+				t.Errorf("encode tag patch: %v", err)
+			}
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, string(constants.InterfacesAPIPath)):
+			idStr := strings.Trim(strings.TrimPrefix(r.URL.Path, string(constants.InterfacesAPIPath)), "/")
+			id, err := strconv.Atoi(idStr)
+			if err != nil {
+				t.Errorf("invalid interface patch path %s", r.URL.Path)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode PATCH %s: %v", r.URL.Path, err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			fs.patches[id] = append(fs.patches[id], body)
+			stored := fs.ifaces[id]
+			for k, v := range body {
+				stored[k] = v
+			}
+			if err := json.NewEncoder(w).Encode(stored); err != nil {
+				t.Errorf("encode interface patch: %v", err)
+			}
+		default:
+			t.Errorf("unexpected NetBox request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return fs, srv
+}
+
+func TestSyncAggregateLAGMembershipChanges(t *testing.T) {
+	dev := map[string]any{"id": 37, "name": "test"}
+	ssotTag := map[string]any{"id": 1, "name": constants.SsotTagName, "slug": "netbox-ssot"}
+	lagType := map[string]any{"value": "lag", "label": "Link Aggregation Group (LAG)"}
+	otherType := map[string]any{"value": "other", "label": "Other"}
+	managedTags := []any{
+		ssotTag,
+		map[string]any{"id": 2, "name": "test", "slug": "test"},
+		map[string]any{"id": 3, "name": "paloalto", "slug": "paloalto"},
+	}
+	managedCF := map[string]any{"source": "test", constants.CustomFieldOrphanLastSeenName: nil}
+
+	fs, srv := newFakeNetboxServer(t, []map[string]any{
+		{"id": 10, "name": "ae7", "device": dev, "type": lagType, "tags": managedTags, "custom_fields": managedCF},
+		{"id": 11, "name": "ae4", "device": dev, "type": lagType, "tags": managedTags, "custom_fields": managedCF},
+		{"id": 12, "name": "ae8", "device": dev, "type": lagType, "tags": managedTags, "custom_fields": managedCF},
+		{"id": 13, "name": "ae5", "device": dev, "type": otherType, "tags": []any{}},
+		{
+			"id": 21, "name": "ethernet1/5", "device": dev, "type": otherType,
+			"lag": map[string]any{"id": 10}, "tags": managedTags, "custom_fields": managedCF,
+		},
+		{
+			"id": 22, "name": "ethernet1/6", "device": dev, "type": otherType,
+			"lag": map[string]any{"id": 12}, "tags": managedTags, "custom_fields": managedCF,
+		},
+		{
+			"id": 23, "name": "ethernet1/7", "device": dev, "type": otherType,
+			"lag": map[string]any{"id": 11}, "tags": managedTags, "custom_fields": managedCF,
+		},
+		{
+			"id": 24, "name": "ethernet1/10", "device": dev, "type": otherType,
+			"lag": map[string]any{"id": 11}, "tags": []any{},
+		},
+		{
+			"id": 25, "name": "ethernet1/11", "device": dev, "type": otherType,
+			"lag": map[string]any{"id": 11}, "tags": []any{ssotTag},
+			"custom_fields": map[string]any{"source": "higher"},
+		},
+	})
+
+	host, port := testEndpoint(t, srv.URL)
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pas PaloAltoSource
+	pas.Logger = l
+	pas.Ctx = context.WithValue(t.Context(), constants.CtxSourceKey, "test")
+	pas.SourceConfig = &parser.SourceConfig{InterfaceFilter: "^ae8$"}
+	pas.SourceNameTag = &objects.Tag{ID: 2, Name: "test", Slug: "test"}
+	pas.SourceTypeTag = &objects.Tag{ID: 3, Name: "paloalto", Slug: "paloalto"}
+	pas.NBFirewall = &objects.Device{NetboxObject: objects.NetboxObject{ID: 37}, Name: "test"}
+
+	nbi := inventory.NewNetboxInventory(pas.Ctx, l, &parser.NetboxConfig{
+		HTTPScheme:     "http",
+		Hostname:       host,
+		Port:           port,
+		APIToken:       "test",
+		Timeout:        constants.DefaultAPITimeout,
+		SourcePriority: []string{"higher", "test"},
+	}, false)
+	if err := nbi.Init(); err != nil {
+		t.Fatal(err)
+	}
+
+	pas.AggregateIfaces = []aggregate.Entry{
+		{Name: "ae7", Mode: aggregate.ModeLayer3},
+		{Name: "ae4", Mode: aggregate.ModeLayer3},
+		{Name: "ae8", Mode: aggregate.ModeLayer3},
+		{Name: "ae5", Mode: aggregate.ModeLayer3},
+	}
+	pas.Ifaces = map[string]eth.Entry{
+		"ethernet1/5":  {Name: "ethernet1/5", Mode: eth.ModeAggregateGroup, AggregateGroup: "ae4"},
+		"ethernet1/6":  {Name: "ethernet1/6", Mode: eth.ModeAggregateGroup, AggregateGroup: "ae8"},
+		"ethernet1/7":  {Name: "ethernet1/7", Mode: eth.ModeAggregateGroup, AggregateGroup: "ae5"},
+		"ethernet1/10": {Name: "ethernet1/10", Mode: eth.ModeLayer3},
+		"ethernet1/11": {Name: "ethernet1/11", Mode: eth.ModeLayer3},
+	}
+
+	// Pass 1: move ethernet1/5 from ae7 -> ae4; keep LAG on filtered/non-LAG/unmanaged/higher-priority interfaces.
+	if err := pas.syncInterfaces(nbi); err != nil {
+		t.Fatal(err)
+	}
+	eth5, ok := nbi.GetInterface("ethernet1/5", pas.NBFirewall.ID)
+	if !ok || eth5.LAG == nil || eth5.LAG.ID != 11 {
+		t.Fatalf("ethernet1/5 not moved to ae4: %+v", eth5)
+	}
+	for id, name := range map[int]string{
+		22: "ethernet1/6", 23: "ethernet1/7", 24: "ethernet1/10", 25: "ethernet1/11",
+	} {
+		for _, patch := range fs.patches[id] {
+			if _, hasLag := patch["lag"]; hasLag {
+				t.Errorf("unexpected lag patch for %s (id=%d): %v", name, id, patch)
+			}
+		}
+		if iface, found := nbi.GetInterface(name, pas.NBFirewall.ID); !found || iface.LAG == nil {
+			t.Errorf("%s lost LAG unexpectedly: %+v", name, iface)
+		}
+	}
+
+	// Pass 2: remove ethernet1/5 from ae4 -> must explicitly PATCH {"lag": null}.
+	fs.patches[21] = nil
+	pas.Ifaces["ethernet1/5"] = eth.Entry{Name: "ethernet1/5", Mode: eth.ModeLayer3}
+	if err := pas.syncInterfaces(nbi); err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.patches[21]) != 1 {
+		t.Fatalf("expected 1 patch for ethernet1/5 LAG removal, got %d: %v", len(fs.patches[21]), fs.patches[21])
+	}
+	lagVal, hasLagKey := fs.patches[21][0]["lag"]
+	if !hasLagKey || lagVal != nil {
+		t.Fatalf("expected explicit lag=null patch, got %v", fs.patches[21][0])
+	}
+	eth5, ok = nbi.GetInterface("ethernet1/5", pas.NBFirewall.ID)
+	if !ok || eth5.LAG != nil {
+		t.Fatalf("ethernet1/5 LAG not cleared in inventory: %+v", eth5)
+	}
+
+	// Pass 3: unchanged -> must not emit another PATCH for ethernet1/5.
+	fs.patches[21] = nil
+	if err := pas.syncInterfaces(nbi); err != nil {
+		t.Fatal(err)
+	}
+	if len(fs.patches[21]) != 0 {
+		t.Fatalf("unexpected patch on unchanged interface after LAG removal: %v", fs.patches[21])
 	}
 }

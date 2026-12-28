@@ -515,10 +515,21 @@ func (nbi *NetboxInventory) AddVirtualDeviceContext(
 	return nbi.virtualDeviceContextsIndex[newVDC.Name][newVDC.Device.ID], nil
 }
 
+type InterfaceSyncOptions struct {
+	ClearLAG bool
+}
+
 func (nbi *NetboxInventory) AddInterface(
 	ctx context.Context,
 	newInterface *objects.Interface,
+	opts ...InterfaceSyncOptions,
 ) (*objects.Interface, error) {
+	clearLAG := false
+	for _, opt := range opts {
+		if opt.ClearLAG {
+			clearLAG = true
+		}
+	}
 	newInterface.AddTag(nbi.SsotTag)
 	if err := addSourceNameCustomField(ctx, &newInterface.NetboxObject); err != nil {
 		return nil, err
@@ -544,6 +555,10 @@ func (nbi *NetboxInventory) AddInterface(
 		)
 		if err != nil {
 			return nil, err
+		}
+		if clearLAG && newInterface.LAG == nil && oldInterface.LAG != nil &&
+			utils.HasPriorityOver(newInterface, oldInterface, nbi.SourcePriority) {
+			diffMap["lag"] = nil
 		}
 		if len(diffMap) > 0 {
 			nbi.Logger.Debugf(

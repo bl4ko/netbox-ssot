@@ -150,7 +150,8 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 		if err != nil {
 			return fmt.Errorf("add aggregate interface %s: %w", iface.Name, err)
 		}
-		if lag.Type != nil && lag.Type.Value == objects.LAGInterfaceType.Value {
+		if (lag.Type != nil && lag.Type.Value == objects.LAGInterfaceType.Value) ||
+			(nbi.DryRun && lag.Type == nil) {
 			lags[iface.Name] = lag
 		} else {
 			pas.Logger.Warningf(
@@ -210,7 +211,7 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 			MTU:    iface.Mtu,
 			Speed:  ifaceLinkSpeed,
 			Vdcs:   ifaceVdcs,
-		})
+		}, inventory.InterfaceSyncOptions{ClearLAG: iface.AggregateGroup == ""})
 		if err != nil {
 			return fmt.Errorf("add interface %s", err)
 		}
