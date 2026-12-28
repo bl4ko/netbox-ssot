@@ -535,6 +535,9 @@ func (pas *PaloAltoSource) ensureVirtualChassis(
 
 func (pas *PaloAltoSource) syncHA(nbi *inventory.NetboxInventory) error {
 	if !pas.isHAEnabled() {
+		if !pas.isHAExplicitlyDisabled() && pas.NBFirewall != nil && pas.NBFirewall.VirtualChassis != nil {
+			nbi.RetainVirtualChassisTree(pas.NBFirewall.VirtualChassis.ID, 0)
+		}
 		return nil
 	}
 	if pas.NBFirewall == nil || pas.NBVirtualChassis == nil {
@@ -557,6 +560,7 @@ func (pas *PaloAltoSource) hasPeerIdentity() bool {
 
 func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) error {
 	if !pas.hasPeerIdentity() {
+		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
 		return nil
 	}
 	peer := pas.HAInfo.Peer
@@ -569,6 +573,7 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 				"multiple NetBox devices share HA peer serial %s; skipping peer device update",
 				peer.Serial,
 			)
+			nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
 			return nil
 		}
 		if ok && existing.ID != pas.NBFirewall.ID {

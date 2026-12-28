@@ -749,6 +749,13 @@ func TestPaloAltoTransitionFromHAToStandaloneClearsVC(t *testing.T) {
 	if _, stillOrphan := nbi2.OrphanManager.Items[constants.VirtualChassisAPIPath][vcID]; !stillOrphan {
 		t.Errorf("expected unused VC %d to remain tracked by OrphanManager", vcID)
 	}
+	fb.patches = make(map[string][]map[string]any)
+	if err := nbi2.DeleteOrphans(false); err != nil {
+		t.Fatalf("DeleteOrphans(false) error = %v", err)
+	}
+	if len(fb.patches[vcPatchPath]) != 1 {
+		t.Errorf("expected DeleteOrphans(false) to soft-delete unused VC %d, got %v", vcID, fb.patches[vcPatchPath])
+	}
 }
 
 func TestPaloAltoTransitionFromHASecondaryToStandalone(t *testing.T) {
@@ -1366,6 +1373,108 @@ func TestPaloAltoFailoverToPassiveSingleSourceDoesNotOrphanIPs(t *testing.T) {
 	if len(nbi2.OrphanManager.Items[constants.PrefixesAPIPath]) != 0 {
 		t.Errorf("failover to passive must not orphan existing prefixes, got %v",
 			nbi2.OrphanManager.Items[constants.PrefixesAPIPath])
+	}
+}
+
+func TestPaloAltoHAUnavailabilityDoesNotOrphanHAObjects(t *testing.T) {
+	initialHAXML := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info>
+    <state>active</state><priority>100</priority><group>1</group>
+    <mgmt-ip>10.0.0.1/24</mgmt-ip><ha1-ipaddr>192.168.100.1</ha1-ipaddr>
+  </local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority>
+    <mgmt-ip>10.0.0.2/24</mgmt-ip><platform-model>PA-3220</platform-model>
+    <serial-num>SER-O2</serial-num><build-rel>11.1.0</build-rel>
+    <ha1-ipaddr>192.168.100.2</ha1-ipaddr>
+  </peer-info>
+</group>`
+	haCfgXML := `<enabled>yes</enabled>
+<group><group-id>1</group-id><mode><active-passive/></mode></group>
+<interface>
+  <ha1><port>ha1-a</port><ip-address>192.168.100.1</ip-address><netmask>255.255.255.252</netmask></ha1>
+</interface>`
+
+	scenarios := []struct {
+		name    string
+		haOpXML string
+		skipOp  bool
+	}{
+		{
+			name: "peer unreachable without identity",
+			haOpXML: `<enabled>yes</enabled><group><mode>Active-Passive</mode>` +
+				`<local-info><state>active</state><priority>100</priority><group>1</group></local-info>` +
+				`<peer-info><conn-status>down</conn-status></peer-info></group>`,
+		},
+		{name: "HA op command error", haOpXML: `error`},
+		{name: "absent enabled field", haOpXML: ``},
+		{name: "ambiguous enabled value", haOpXML: `<enabled>unknown</enabled>`},
+		{name: "HAInfo nil", skipOp: true},
+	}
+
+	for _, sc := range scenarios {
+		t.Run(sc.name, func(t *testing.T) {
+			fwInit := newFakePaloAltoFirewall(
+				t,
+				`<devicename>fw-o1</devicename><serial>SER-O1</serial><model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+				initialHAXML,
+				haCfgXML,
+			)
+			fb, srv := newFakeNetboxForHA(t)
+			pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+			pas.SourceConfig.SyncHACables = true
+			pas.SystemInfo = fwInit.SystemInfo
+			if err := pas.initHAInfo(fwInit); err != nil {
+				t.Fatalf("initHAInfo(init) error = %v", err)
+			}
+			if err := pas.Sync(nbi); err != nil {
+				t.Fatalf("Sync(init) error = %v", err)
+			}
+
+			pas2, nbi2 := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+			pas2.SourceConfig.SyncHACables = true
+			pas2.SystemInfo = fwInit.SystemInfo
+			if !sc.skipOp {
+				fwNext := newFakePaloAltoFirewall(
+					t,
+					`<devicename>fw-o1</devicename><serial>SER-O1</serial><model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+					sc.haOpXML,
+					haCfgXML,
+				)
+				if err := pas2.initHAInfo(fwNext); err != nil {
+					t.Fatalf("initHAInfo(%s) error = %v", sc.name, err)
+				}
+			}
+			if err := pas2.Sync(nbi2); err != nil {
+				t.Fatalf("Sync(%s) error = %v", sc.name, err)
+			}
+
+			fb.patches = make(map[string][]map[string]any)
+			if err := nbi2.DeleteOrphans(false); err != nil {
+				t.Fatalf("DeleteOrphans(false) error = %v", err)
+			}
+			for _, apiPath := range []constants.APIPath{
+				constants.VirtualChassisAPIPath,
+				constants.DevicesAPIPath,
+				constants.InterfacesAPIPath,
+				constants.CablesAPIPath,
+				constants.IPAddressesAPIPath,
+				constants.PrefixesAPIPath,
+			} {
+				if len(nbi2.OrphanManager.Items[apiPath]) != 0 {
+					t.Errorf("%s: HA objects still queued as orphan for %s: %v",
+						sc.name, apiPath, nbi2.OrphanManager.Items[apiPath])
+				}
+			}
+			if len(fb.patches) != 0 {
+				t.Errorf("%s: DeleteOrphans(false) unexpectedly patched objects: %v", sc.name, fb.patches)
+			}
+			if nbi2.IsIncomplete() {
+				t.Errorf("%s: inventory should not be marked globally incomplete", sc.name)
+			}
+		})
 	}
 }
 

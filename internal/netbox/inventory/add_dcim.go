@@ -850,6 +850,157 @@ func (nbi *NetboxInventory) lookupVirtualChassisLocked(ref *objects.VirtualChass
 	return nil
 }
 
+func (nbi *NetboxInventory) RetainVirtualChassisTree(vcID int, excludeDeviceID int) {
+	if vcID == 0 {
+		return
+	}
+
+	nbi.virtualChassisLock.Lock()
+	if vc, ok := nbi.virtualChassisIndexByID[vcID]; ok {
+		nbi.OrphanManager.RemoveItem(vc)
+	}
+	nbi.virtualChassisLock.Unlock()
+
+	var members []*objects.Device
+	nbi.devicesLock.Lock()
+	for _, dev := range nbi.devicesIndexByID {
+		if dev.VirtualChassis != nil && dev.VirtualChassis.ID == vcID {
+			if excludeDeviceID != 0 && dev.ID == excludeDeviceID {
+				continue
+			}
+			nbi.OrphanManager.RemoveItem(dev)
+			members = append(members, dev)
+		}
+	}
+	nbi.devicesLock.Unlock()
+
+	if len(members) == 0 {
+		return
+	}
+
+	nbi.retainDeviceMetadata(members)
+	retainedIfaces := nbi.retainDeviceInterfaces(members)
+	nbi.retainInterfaceCables(retainedIfaces)
+	nbi.retainDeviceInterfaceAddresses(members, retainedIfaces)
+	nbi.retainDeviceVDCs(members)
+}
+
+func (nbi *NetboxInventory) retainDeviceMetadata(members []*objects.Device) {
+	nbi.platformsLock.Lock()
+	for _, dev := range members {
+		if dev.Platform != nil && dev.Platform.Name != "" {
+			if p, ok := nbi.platformsIndexByName[dev.Platform.Name]; ok {
+				nbi.OrphanManager.RemoveItem(p)
+			}
+		}
+	}
+	nbi.platformsLock.Unlock()
+
+	nbi.deviceTypesLock.Lock()
+	for _, dev := range members {
+		if dev.DeviceType != nil && dev.DeviceType.Model != "" {
+			if dt, ok := nbi.deviceTypesIndexByModel[dev.DeviceType.Model]; ok {
+				nbi.OrphanManager.RemoveItem(dt)
+			}
+		}
+	}
+	nbi.deviceTypesLock.Unlock()
+}
+
+func (nbi *NetboxInventory) retainDeviceInterfaces(members []*objects.Device) map[int][]*objects.Interface {
+	byDevice := make(map[int][]*objects.Interface, len(members))
+	nbi.interfacesLock.Lock()
+	defer nbi.interfacesLock.Unlock()
+	for _, dev := range members {
+		for _, iface := range nbi.interfacesIndexByDeviceIDAndName[dev.ID] {
+			nbi.OrphanManager.RemoveItem(iface)
+			byDevice[dev.ID] = append(byDevice[dev.ID], iface)
+		}
+	}
+	return byDevice
+}
+
+func (nbi *NetboxInventory) retainInterfaceCables(ifacesByDevice map[int][]*objects.Interface) {
+	nbi.cablesLock.Lock()
+	defer nbi.cablesLock.Unlock()
+	for _, ifaces := range ifacesByDevice {
+		for _, iface := range ifaces {
+			term := objects.CableTermination{
+				ObjectType: constants.ContentTypeDcimInterface,
+				ObjectID:   iface.ID,
+			}
+			if cable, ok := nbi.cablesByTermination[term]; ok {
+				nbi.OrphanManager.RemoveItem(cable)
+			}
+		}
+	}
+}
+
+func (nbi *NetboxInventory) retainDeviceInterfaceAddresses(
+	members []*objects.Device,
+	ifacesByDevice map[int][]*objects.Interface,
+) {
+	var prefixesToRetain []retainedPrefixKey
+
+	nbi.ipAddressesLock.Lock()
+	for _, dev := range members {
+		for _, iface := range ifacesByDevice[dev.ID] {
+			for _, ipObj := range nbi.ipAddressesIndex[constants.ContentTypeDcimDevice][iface.Name][dev.Name] {
+				nbi.OrphanManager.RemoveItem(ipObj)
+				prefix, _, err := utils.GetPrefixAndMaskFromIPAddress(ipObj.Address)
+				if err == nil && !utils.IsHostPrefix(prefix) {
+					vrfID := 0
+					if ipObj.VRF != nil {
+						vrfID = ipObj.VRF.ID
+					}
+					prefixesToRetain = append(prefixesToRetain, retainedPrefixKey{prefix: prefix, vrfID: vrfID})
+				}
+			}
+		}
+	}
+	nbi.ipAddressesLock.Unlock()
+
+	if len(prefixesToRetain) > 0 {
+		nbi.prefixesLock.Lock()
+		for _, key := range prefixesToRetain {
+			vrfMap := nbi.prefixesIndexByPrefix[key.prefix]
+			if vrfMap == nil {
+				continue
+			}
+			if existing, ok := vrfMap[key.vrfID]; ok {
+				nbi.OrphanManager.RemoveItem(existing)
+			} else if key.vrfID == 0 {
+				if _, existing := findPrefixAcrossVRFs(vrfMap); existing != nil {
+					nbi.OrphanManager.RemoveItem(existing)
+				}
+			}
+		}
+		nbi.prefixesLock.Unlock()
+	}
+
+	nbi.macAddressesLock.Lock()
+	for _, dev := range members {
+		for _, iface := range ifacesByDevice[dev.ID] {
+			for _, macObj := range nbi.macAddressesIndex[constants.ContentTypeDcimDevice][iface.Name][dev.Name] {
+				nbi.OrphanManager.RemoveItem(macObj)
+			}
+		}
+	}
+	nbi.macAddressesLock.Unlock()
+}
+
+func (nbi *NetboxInventory) retainDeviceVDCs(members []*objects.Device) {
+	nbi.virtualDeviceContextsLock.Lock()
+	defer nbi.virtualDeviceContextsLock.Unlock()
+	for _, devMap := range nbi.virtualDeviceContextsIndex {
+		for _, dev := range members {
+			if vdc, ok := devMap[dev.ID]; ok {
+				nbi.OrphanManager.RemoveItem(vdc)
+			}
+		}
+	}
+}
+
 func terminationSideKey(terms []objects.CableTermination) string {
 	parts := make([]string, len(terms))
 	for i, t := range terms {
