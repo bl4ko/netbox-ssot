@@ -463,6 +463,8 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 			constants.ContentTypeDcimRegion,
 			constants.ContentTypeDcimSite,
 			constants.ContentTypeDcimVirtualDeviceContext,
+			constants.ContentTypeDcimVirtualChassis,
+			constants.ContentTypeDcimCable,
 			constants.ContentTypeIpamIPAddress,
 			constants.ContentTypeIpamVlanGroup,
 			constants.ContentTypeIpamVlan,
@@ -508,6 +510,8 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 			constants.ContentTypeDcimRegion,
 			constants.ContentTypeDcimSite,
 			constants.ContentTypeDcimVirtualDeviceContext,
+			constants.ContentTypeDcimVirtualChassis,
+			constants.ContentTypeDcimCable,
 			constants.ContentTypeIpamIPAddress,
 			constants.ContentTypeIpamVlanGroup,
 			constants.ContentTypeIpamVlan,
@@ -555,6 +559,8 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 			constants.ContentTypeDcimRegion,
 			constants.ContentTypeDcimSite,
 			constants.ContentTypeDcimVirtualDeviceContext,
+			constants.ContentTypeDcimVirtualChassis,
+			constants.ContentTypeDcimCable,
 			constants.ContentTypeIpamIPAddress,
 			constants.ContentTypeIpamVlanGroup,
 			constants.ContentTypeIpamVlan,
@@ -686,6 +692,38 @@ func (nbi *NetboxInventory) initSsotCustomFields(ctx context.Context) error {
 	})
 	if err != nil {
 		return fmt.Errorf("add arp entry custom field: %s", err)
+	}
+	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
+		Name:                  constants.CustomFieldHAModeName,
+		Label:                 constants.CustomFieldHAModeLabel,
+		Type:                  objects.CustomFieldTypeText,
+		Default:               nil,
+		FilterLogic:           objects.FilterLogicLoose,
+		CustomFieldUIVisible:  &objects.CustomFieldUIVisibleAlways,
+		CustomFieldUIEditable: &objects.CustomFieldUIEditableYes,
+		DisplayWeight:         objects.DisplayWeightDefault,
+		Description:           constants.CustomFieldHAModeDescription,
+		SearchWeight:          objects.SearchWeightDefault,
+		ObjectTypes:           []constants.ContentType{constants.ContentTypeDcimVirtualChassis},
+	})
+	if err != nil {
+		return fmt.Errorf("add ha mode custom field: %s", err)
+	}
+	_, err = nbi.AddCustomField(ctx, &objects.CustomField{
+		Name:                  constants.CustomFieldHAStateName,
+		Label:                 constants.CustomFieldHAStateLabel,
+		Type:                  objects.CustomFieldTypeText,
+		Default:               nil,
+		FilterLogic:           objects.FilterLogicLoose,
+		CustomFieldUIVisible:  &objects.CustomFieldUIVisibleAlways,
+		CustomFieldUIEditable: &objects.CustomFieldUIEditableYes,
+		DisplayWeight:         objects.DisplayWeightDefault,
+		Description:           constants.CustomFieldHAStateDescription,
+		SearchWeight:          objects.SearchWeightDefault,
+		ObjectTypes:           []constants.ContentType{constants.ContentTypeDcimDevice},
+	})
+	if err != nil {
+		return fmt.Errorf("add ha state custom field: %s", err)
 	}
 	return nil
 }
@@ -1142,6 +1180,53 @@ func (nbi *NetboxInventory) initVRFs(ctx context.Context) error {
 		ctx,
 		"Successfully collected VRF from Netbox: ",
 		nbi.vrfsIndexByName,
+	)
+	return nil
+}
+
+func (nbi *NetboxInventory) initVirtualChassis(ctx context.Context) error {
+	extraArgs := fmt.Sprintf(
+		"&fields=%s",
+		utils.ExtractJSONTagsFromStructIntoString(objects.VirtualChassis{}),
+	)
+	nbVCs, err := service.GetAll[objects.VirtualChassis](ctx, nbi.NetboxAPI, extraArgs)
+	if err != nil {
+		return fmt.Errorf("get all virtual chassis: %w", err)
+	}
+	nbi.virtualChassisIndexByName = make(map[string]*objects.VirtualChassis, len(nbVCs))
+	for i := range nbVCs {
+		vc := &nbVCs[i]
+		nbi.virtualChassisIndexByName[vc.Name] = vc
+		nbi.OrphanManager.AddItem(vc)
+	}
+	nbi.Logger.Debug(
+		ctx,
+		"Successfully collected virtual chassis from Netbox: ",
+		nbi.virtualChassisIndexByName,
+	)
+	return nil
+}
+
+func (nbi *NetboxInventory) initCables(ctx context.Context) error {
+	extraArgs := fmt.Sprintf(
+		"&fields=%s",
+		utils.ExtractJSONTagsFromStructIntoString(objects.Cable{}),
+	)
+	nbCables, err := service.GetAll[objects.Cable](ctx, nbi.NetboxAPI, extraArgs)
+	if err != nil {
+		return fmt.Errorf("get all cables: %w", err)
+	}
+	nbi.cablesIndexByKey = make(map[string]*objects.Cable, len(nbCables))
+	nbi.cablesByTermination = make(map[objects.CableTermination]*objects.Cable, len(nbCables)+len(nbCables))
+	for i := range nbCables {
+		cable := &nbCables[i]
+		nbi.indexCableLocked(cable)
+		nbi.OrphanManager.AddItem(cable)
+	}
+	nbi.Logger.Debug(
+		ctx,
+		"Successfully collected cables from Netbox: ",
+		nbi.cablesIndexByKey,
 	)
 	return nil
 }

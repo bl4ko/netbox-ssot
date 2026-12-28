@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
@@ -375,10 +376,21 @@ func (nbi *NetboxInventory) AddPlatform(
 	return nbi.platformsIndexByName[newPlatform.Name], nil
 }
 
+type DeviceSyncOptions struct {
+	ClearVirtualChassis bool
+}
+
 func (nbi *NetboxInventory) AddDevice(
 	ctx context.Context,
 	newDevice *objects.Device,
+	opts ...DeviceSyncOptions,
 ) (*objects.Device, error) {
+	clearVirtualChassis := false
+	for _, opt := range opts {
+		if opt.ClearVirtualChassis {
+			clearVirtualChassis = true
+		}
+	}
 	newDevice.AddTag(nbi.SsotTag)
 	if err := addSourceNameCustomField(ctx, &newDevice.NetboxObject); err != nil {
 		return nil, err
@@ -404,6 +416,12 @@ func (nbi *NetboxInventory) AddDevice(
 			newDevice.AddTag(nbi.IgnoreDeviceTypeTag)
 		}
 
+		shouldClearVC := clearVirtualChassis && newDevice.VirtualChassis == nil &&
+			utils.HasPriorityOver(newDevice, oldDevice, nbi.SourcePriority)
+		if shouldClearVC && oldDevice.GetCustomField(constants.CustomFieldHAStateName) != nil {
+			newDevice.SetCustomField(constants.CustomFieldHAStateName, nil)
+		}
+
 		diffMap, err := utils.JSONDiffMapExceptID(
 			newDevice,
 			oldDevice,
@@ -413,6 +431,17 @@ func (nbi *NetboxInventory) AddDevice(
 		)
 		if err != nil {
 			return nil, err
+		}
+		if shouldClearVC {
+			if oldDevice.VirtualChassis != nil {
+				diffMap["virtual_chassis"] = nil
+			}
+			if oldDevice.VCPosition != nil {
+				diffMap["vc_position"] = nil
+			}
+			if oldDevice.VCPriority != nil {
+				diffMap["vc_priority"] = nil
+			}
 		}
 		if len(diffMap) > 0 {
 			nbi.Logger.Debugf(
@@ -428,6 +457,9 @@ func (nbi *NetboxInventory) AddDevice(
 			)
 			if err != nil {
 				return nil, err
+			}
+			if nbi.DryRun {
+				patchedDevice = mergeDryRunDevice(oldDevice, newDevice, shouldClearVC)
 			}
 			nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID] = patchedDevice
 			nbi.devicesIndexByID[patchedDevice.ID] = patchedDevice
@@ -447,6 +479,342 @@ func (nbi *NetboxInventory) AddDevice(
 		nbi.devicesIndexByID[newDevice.ID] = newDevice
 	}
 	return nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID], nil
+}
+
+func mergeDryRunDevice(
+	oldDevice *objects.Device,
+	newDevice *objects.Device,
+	clearVC bool,
+) *objects.Device {
+	merged := *oldDevice
+	merged.Name = newDevice.Name
+	if newDevice.Site != nil {
+		merged.Site = newDevice.Site
+	}
+	if newDevice.DeviceRole != nil {
+		merged.DeviceRole = newDevice.DeviceRole
+	}
+	if newDevice.DeviceType != nil {
+		merged.DeviceType = newDevice.DeviceType
+	}
+	if newDevice.Platform != nil {
+		merged.Platform = newDevice.Platform
+	}
+	if newDevice.Tenant != nil {
+		merged.Tenant = newDevice.Tenant
+	}
+	if newDevice.Status != nil {
+		merged.Status = newDevice.Status
+	}
+	if newDevice.SerialNumber != "" {
+		merged.SerialNumber = newDevice.SerialNumber
+	}
+	if clearVC {
+		merged.VirtualChassis = nil
+		merged.VCPosition = nil
+		merged.VCPriority = nil
+	} else {
+		if newDevice.VirtualChassis != nil {
+			merged.VirtualChassis = newDevice.VirtualChassis
+		}
+		if newDevice.VCPosition != nil {
+			merged.VCPosition = newDevice.VCPosition
+		}
+		if newDevice.VCPriority != nil {
+			merged.VCPriority = newDevice.VCPriority
+		}
+	}
+	merged.CustomFields = mergeDryRunCustomFields(oldDevice.CustomFields, newDevice.CustomFields)
+	if len(newDevice.Tags) > 0 {
+		merged.Tags = newDevice.Tags
+	}
+	return &merged
+}
+
+func mergeDryRunCustomFields(
+	oldCF map[string]interface{},
+	newCF map[string]interface{},
+) map[string]interface{} {
+	merged := make(map[string]interface{}, len(oldCF)+len(newCF))
+	for k, v := range oldCF {
+		merged[k] = v
+	}
+	for k, v := range newCF {
+		merged[k] = v
+	}
+	return merged
+}
+
+func (nbi *NetboxInventory) AddVirtualChassis(
+	ctx context.Context,
+	newVC *objects.VirtualChassis,
+) (*objects.VirtualChassis, error) {
+	newVC.AddTag(nbi.SsotTag)
+	if err := addSourceNameCustomField(ctx, &newVC.NetboxObject); err != nil {
+		return nil, err
+	}
+	newVC.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
+	if len(newVC.Name) > constants.MaxVirtualChassisNameLength {
+		newVC.Name = newVC.Name[:constants.MaxVirtualChassisNameLength]
+	}
+	if len(newVC.Domain) > constants.MaxVirtualChassisDomainLength {
+		newVC.Domain = newVC.Domain[:constants.MaxVirtualChassisDomainLength]
+	}
+	nbi.virtualChassisLock.Lock()
+	defer nbi.virtualChassisLock.Unlock()
+	if oldVC, ok := nbi.virtualChassisIndexByName[newVC.Name]; ok {
+		if !nbi.isSSOTManaged(&oldVC.NetboxObject) {
+			return oldVC, nil
+		}
+		nbi.OrphanManager.RemoveItem(oldVC)
+		diffMap, err := utils.JSONDiffMapExceptID(
+			newVC,
+			oldVC,
+			false,
+			nbi.SourcePriority,
+			nbi.StaleTagRemovalSourceTags,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if len(diffMap) > 0 {
+			nbi.Logger.Debugf(
+				ctx,
+				"VirtualChassis %s already exists in Netbox but is out of date. Patching it...",
+				newVC.Name,
+			)
+			patchedVC, err := service.Patch[objects.VirtualChassis](
+				ctx,
+				nbi.NetboxAPI,
+				oldVC.ID,
+				diffMap,
+			)
+			if err != nil {
+				return nil, err
+			}
+			if nbi.DryRun {
+				merged := *oldVC
+				if newVC.Domain != "" {
+					merged.Domain = newVC.Domain
+				}
+				if newVC.Master != nil {
+					merged.Master = newVC.Master
+				}
+				if newVC.Description != "" {
+					merged.Description = newVC.Description
+				}
+				if newVC.Comments != "" {
+					merged.Comments = newVC.Comments
+				}
+				merged.CustomFields = mergeDryRunCustomFields(oldVC.CustomFields, newVC.CustomFields)
+				if len(newVC.Tags) > 0 {
+					merged.Tags = newVC.Tags
+				}
+				patchedVC = &merged
+			}
+			nbi.virtualChassisIndexByName[newVC.Name] = patchedVC
+		} else {
+			nbi.Logger.Debugf(ctx, "VirtualChassis %s already exists in Netbox and is up to date...", newVC.Name)
+		}
+	} else {
+		nbi.Logger.Debugf(ctx, "VirtualChassis %s does not exist in Netbox. Creating it...", newVC.Name)
+		createdVC, err := service.Create(ctx, nbi.NetboxAPI, newVC)
+		if err != nil {
+			return nil, err
+		}
+		nbi.virtualChassisIndexByName[createdVC.Name] = createdVC
+	}
+	return nbi.virtualChassisIndexByName[newVC.Name], nil
+}
+
+func terminationSideKey(terms []objects.CableTermination) string {
+	parts := make([]string, len(terms))
+	for i, t := range terms {
+		parts[i] = fmt.Sprintf("%s:%d", t.ObjectType, t.ObjectID)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}
+
+func cablePairKey(a, b []objects.CableTermination) string {
+	sideA := terminationSideKey(a)
+	sideB := terminationSideKey(b)
+	if sideA > sideB {
+		sideA, sideB = sideB, sideA
+	}
+	return sideA + "<->" + sideB
+}
+
+func (nbi *NetboxInventory) indexCableLocked(cable *objects.Cable) {
+	if nbi.cablesIndexByKey == nil {
+		nbi.cablesIndexByKey = make(map[string]*objects.Cable)
+	}
+	if nbi.cablesByTermination == nil {
+		nbi.cablesByTermination = make(map[objects.CableTermination]*objects.Cable)
+	}
+	if len(cable.ATerminations) > 0 && len(cable.BTerminations) > 0 {
+		nbi.cablesIndexByKey[cablePairKey(cable.ATerminations, cable.BTerminations)] = cable
+	}
+	for _, t := range cable.ATerminations {
+		nbi.cablesByTermination[t] = cable
+	}
+	for _, t := range cable.BTerminations {
+		nbi.cablesByTermination[t] = cable
+	}
+}
+
+func (nbi *NetboxInventory) unindexCableLocked(cable *objects.Cable) {
+	if len(cable.ATerminations) > 0 && len(cable.BTerminations) > 0 {
+		delete(nbi.cablesIndexByKey, cablePairKey(cable.ATerminations, cable.BTerminations))
+	}
+	for _, t := range cable.ATerminations {
+		if existing, ok := nbi.cablesByTermination[t]; ok && existing.ID == cable.ID {
+			delete(nbi.cablesByTermination, t)
+		}
+	}
+	for _, t := range cable.BTerminations {
+		if existing, ok := nbi.cablesByTermination[t]; ok && existing.ID == cable.ID {
+			delete(nbi.cablesByTermination, t)
+		}
+	}
+}
+
+func (nbi *NetboxInventory) findExistingCableForTerminationsLocked(
+	a, b []objects.CableTermination,
+) (*objects.Cable, bool) {
+	var found *objects.Cable
+	check := func(terms []objects.CableTermination) bool {
+		for _, t := range terms {
+			if existing, ok := nbi.cablesByTermination[t]; ok {
+				if found != nil && found.ID != existing.ID {
+					return true
+				}
+				found = existing
+			}
+		}
+		return false
+	}
+	if check(a) || check(b) {
+		return found, true
+	}
+	return found, false
+}
+
+func (nbi *NetboxInventory) AddCable(
+	ctx context.Context,
+	newCable *objects.Cable,
+) (*objects.Cable, error) {
+	if len(newCable.ATerminations) == 0 || len(newCable.BTerminations) == 0 {
+		return nil, fmt.Errorf("cable %s must have both A and B terminations", newCable)
+	}
+	newCable.AddTag(nbi.SsotTag)
+	if err := addSourceNameCustomField(ctx, &newCable.NetboxObject); err != nil {
+		return nil, err
+	}
+	newCable.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
+	if len(newCable.Label) > constants.MaxCableLabelLength {
+		newCable.Label = newCable.Label[:constants.MaxCableLabelLength]
+	}
+
+	key := cablePairKey(newCable.ATerminations, newCable.BTerminations)
+	nbi.cablesLock.Lock()
+	defer nbi.cablesLock.Unlock()
+
+	if oldCable, ok := nbi.cablesIndexByKey[key]; ok {
+		if !nbi.isSSOTManaged(&oldCable.NetboxObject) {
+			return oldCable, nil
+		}
+		nbi.OrphanManager.RemoveItem(oldCable)
+		if terminationSideKey(newCable.ATerminations) == terminationSideKey(oldCable.BTerminations) &&
+			terminationSideKey(newCable.BTerminations) == terminationSideKey(oldCable.ATerminations) {
+			newCable.ATerminations, newCable.BTerminations = newCable.BTerminations, newCable.ATerminations
+		}
+		return nbi.patchCableLocked(ctx, oldCable, newCable)
+	}
+
+	if existingCable, conflict := nbi.findExistingCableForTerminationsLocked(
+		newCable.ATerminations,
+		newCable.BTerminations,
+	); existingCable != nil {
+		if conflict || !nbi.isSSOTManaged(&existingCable.NetboxObject) {
+			nbi.Logger.Warningf(
+				ctx,
+				"Cannot create cable %s: termination already connected to existing cable ID %d",
+				newCable,
+				existingCable.ID,
+			)
+			return existingCable, nil
+		}
+		if !utils.HasPriorityOver(newCable, existingCable, nbi.SourcePriority) {
+			nbi.OrphanManager.RemoveItem(existingCable)
+			return existingCable, nil
+		}
+		nbi.OrphanManager.RemoveItem(existingCable)
+		return nbi.patchCableLocked(ctx, existingCable, newCable)
+	}
+
+	nbi.Logger.Debugf(ctx, "Cable %s does not exist in Netbox. Creating it...", newCable)
+	createdCable, err := service.Create(ctx, nbi.NetboxAPI, newCable)
+	if err != nil {
+		return nil, err
+	}
+	nbi.indexCableLocked(createdCable)
+	return createdCable, nil
+}
+
+func (nbi *NetboxInventory) patchCableLocked(
+	ctx context.Context,
+	oldCable *objects.Cable,
+	newCable *objects.Cable,
+) (*objects.Cable, error) {
+	diffMap, err := utils.JSONDiffMapExceptID(
+		newCable,
+		oldCable,
+		false,
+		nbi.SourcePriority,
+		nbi.StaleTagRemovalSourceTags,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(diffMap) == 0 {
+		nbi.Logger.Debugf(ctx, "Cable %s already exists in Netbox and is up to date...", newCable)
+		return oldCable, nil
+	}
+	nbi.Logger.Debugf(ctx, "Cable %s already exists in Netbox but is out of date. Patching it...", newCable)
+	patchedCable, err := service.Patch[objects.Cable](ctx, nbi.NetboxAPI, oldCable.ID, diffMap)
+	if err != nil {
+		return nil, err
+	}
+	if nbi.DryRun {
+		merged := *oldCable
+		if newCable.Type != "" {
+			merged.Type = newCable.Type
+		}
+		if newCable.Status != nil {
+			merged.Status = newCable.Status
+		}
+		if newCable.Label != "" {
+			merged.Label = newCable.Label
+		}
+		if newCable.Color != "" {
+			merged.Color = newCable.Color
+		}
+		if len(newCable.ATerminations) > 0 {
+			merged.ATerminations = newCable.ATerminations
+		}
+		if len(newCable.BTerminations) > 0 {
+			merged.BTerminations = newCable.BTerminations
+		}
+		merged.CustomFields = mergeDryRunCustomFields(oldCable.CustomFields, newCable.CustomFields)
+		if len(newCable.Tags) > 0 {
+			merged.Tags = newCable.Tags
+		}
+		patchedCable = &merged
+	}
+	nbi.unindexCableLocked(oldCable)
+	nbi.indexCableLocked(patchedCable)
+	return patchedCable, nil
 }
 
 func (nbi *NetboxInventory) AddVirtualDeviceContext(

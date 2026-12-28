@@ -107,7 +107,25 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 		Platform:     devicePlatform,
 		SerialNumber: deviceSerialNumber,
 	}
-	NBDevice, err := nbi.AddDevice(pas.Ctx, deviceStruct)
+
+	var deviceOpts []inventory.DeviceSyncOptions
+	if pas.isHAEnabled() {
+		nbVC, vcErr := pas.ensureVirtualChassis(nbi, deviceName, nil)
+		if vcErr != nil {
+			return fmt.Errorf("add virtual chassis: %w", vcErr)
+		}
+		pas.NBVirtualChassis = nbVC
+		deviceStruct.VirtualChassis = nbVC
+		deviceStruct.VCPosition = pas.HAInfo.Local.VCPosition
+		deviceStruct.VCPriority = pas.HAInfo.Local.Priority
+		if pas.HAInfo.Local.State != "" {
+			deviceStruct.SetCustomField(constants.CustomFieldHAStateName, pas.HAInfo.Local.State)
+		}
+	} else {
+		deviceOpts = append(deviceOpts, inventory.DeviceSyncOptions{ClearVirtualChassis: true})
+	}
+
+	NBDevice, err := nbi.AddDevice(pas.Ctx, deviceStruct, deviceOpts...)
 	if err != nil {
 		return fmt.Errorf("add device: %s", err)
 	}
@@ -160,7 +178,9 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 				iface.Name,
 			)
 		}
-		pas.syncIPs(nbi, lag, iface.StaticIps, nil)
+		if len(iface.StaticIps) > 0 && pas.shouldSyncDataplaneIPs() {
+			pas.syncIPs(nbi, lag, iface.StaticIps, nil)
+		}
 		if err := pas.syncSubInterfaces(nbi, iface.Name, lag); err != nil {
 			return err
 		}
@@ -216,7 +236,9 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 			return fmt.Errorf("add interface %s", err)
 		}
 
-		pas.syncIPs(nbi, nbIface, iface.StaticIps, nil)
+		if len(iface.StaticIps) > 0 && pas.shouldSyncDataplaneIPs() {
+			pas.syncIPs(nbi, nbIface, iface.StaticIps, nil)
+		}
 		if err := pas.syncSubInterfaces(nbi, iface.Name, nbIface); err != nil {
 			return err
 		}
@@ -320,7 +342,7 @@ func (pas *PaloAltoSource) syncSubInterfaces(
 		if err != nil {
 			return fmt.Errorf("add subinterface +%v: %s", interfaceStruct, err)
 		}
-		if len(subIface.StaticIps) > 0 {
+		if len(subIface.StaticIps) > 0 && pas.shouldSyncDataplaneIPs() {
 			pas.syncIPs(nbi, nbSubIface, subIface.StaticIps, subIfaceVlan)
 		}
 	}

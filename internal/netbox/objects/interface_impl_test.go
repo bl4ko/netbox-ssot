@@ -23,6 +23,8 @@ func TestGetObjectType(t *testing.T) {
 		{"Device", &Device{}, constants.ContentTypeDcimDevice},
 		{"Interface", &Interface{}, constants.ContentTypeDcimInterface},
 		{"VirtualDeviceContext", &VirtualDeviceContext{}, constants.ContentTypeDcimVirtualDeviceContext},
+		{"VirtualChassis", &VirtualChassis{}, constants.ContentTypeDcimVirtualChassis},
+		{"Cable", &Cable{}, constants.ContentTypeDcimCable},
 		{"MACAddress", &MACAddress{}, constants.ContentTypeDcimMACAddress},
 		{"IPAddress", &IPAddress{}, constants.ContentTypeIpamIPAddress},
 		{"VlanGroup", &VlanGroup{}, constants.ContentTypeIpamVlanGroup},
@@ -70,6 +72,8 @@ func TestGetAPIPath(t *testing.T) {
 		{"Device", &Device{}, constants.DevicesAPIPath},
 		{"Interface", &Interface{}, constants.InterfacesAPIPath},
 		{"VirtualDeviceContext", &VirtualDeviceContext{}, constants.VirtualDeviceContextsAPIPath},
+		{"VirtualChassis", &VirtualChassis{}, constants.VirtualChassisAPIPath},
+		{"Cable", &Cable{}, constants.CablesAPIPath},
 		{"MACAddress", &MACAddress{}, constants.MACAddressesAPIPath},
 		{"IPAddress", &IPAddress{}, constants.IPAddressesAPIPath},
 		{"VlanGroup", &VlanGroup{}, constants.VlanGroupsAPIPath},
@@ -287,5 +291,44 @@ func TestVRF_GetNetboxObject(t *testing.T) {
 	v := &VRF{NetboxObject: nbo}
 	if got := v.GetNetboxObject(); got.ID != 8 {
 		t.Errorf("VRF.GetNetboxObject().ID = %v, want 8", got.ID)
+	}
+}
+
+func TestVirtualChassis_Methods(t *testing.T) {
+	vc := &VirtualChassis{
+		NetboxObject: NetboxObject{ID: 11},
+		Name:         "ha-pair-1",
+		Domain:       "ha-group-1",
+	}
+	if got := vc.String(); got != "VirtualChassis{Name: ha-pair-1, Domain: ha-group-1}" {
+		t.Errorf("VirtualChassis.String() = %q", got)
+	}
+	if got := vc.GetID(); got != 11 {
+		t.Errorf("VirtualChassis.GetID() = %d, want 11", got)
+	}
+	if got := vc.GetNetboxObject(); got.ID != 11 {
+		t.Errorf("VirtualChassis.GetNetboxObject().ID = %d, want 11", got.ID)
+	}
+}
+
+func TestCable_Methods(t *testing.T) {
+	c := &Cable{
+		NetboxObject: NetboxObject{ID: 12},
+		Label:        "HA1",
+		ATerminations: []CableTermination{
+			{ObjectType: constants.ContentTypeDcimInterface, ObjectID: 1},
+		},
+		BTerminations: []CableTermination{
+			{ObjectType: constants.ContentTypeDcimInterface, ObjectID: 2},
+		},
+	}
+	if c.String() == "" {
+		t.Error("Cable.String() returned empty string")
+	}
+	if got := c.GetID(); got != 12 {
+		t.Errorf("Cable.GetID() = %d, want 12", got)
+	}
+	if got := c.GetNetboxObject(); got.ID != 12 {
+		t.Errorf("Cable.GetNetboxObject().ID = %d, want 12", got.ID)
 	}
 }

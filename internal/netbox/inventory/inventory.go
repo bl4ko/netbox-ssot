@@ -71,6 +71,13 @@ type NetboxInventory struct {
 	devicesIndexByID            map[int]*objects.Device
 	devicesLock                 sync.Mutex
 
+	virtualChassisIndexByName map[string]*objects.VirtualChassis
+	virtualChassisLock        sync.Mutex
+
+	cablesIndexByKey    map[string]*objects.Cable
+	cablesByTermination map[objects.CableTermination]*objects.Cable
+	cablesLock          sync.Mutex
+
 	virtualDeviceContextsIndex map[string]map[int]*objects.VirtualDeviceContext
 	virtualDeviceContextsLock  sync.Mutex
 
@@ -218,7 +225,9 @@ func (nbi *NetboxInventory) Init() error {
 		nbi.initVirtualDisks,
 		nbi.initVMInterfaces,
 		nbi.initDevices,
+		nbi.initVirtualChassis,
 		nbi.initInterfaces,
+		nbi.initCables,
 		nbi.initIPAddresses,
 		nbi.initMACAddresses,
 		nbi.initVlanGroups,

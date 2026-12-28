@@ -286,6 +286,10 @@ type Device struct {
 
 	Cluster *Cluster `json:"cluster,omitempty"`
 
+	VirtualChassis *VirtualChassis `json:"virtual_chassis,omitempty"`
+	VCPosition     *int            `json:"vc_position,omitempty"`
+	VCPriority     *int            `json:"vc_priority,omitempty"`
+
 	Tenant *Tenant `json:"tenant,omitempty"`
 
 	Comments string `json:"comments,omitempty"`
@@ -672,4 +676,84 @@ func (m *MACAddress) GetAPIPath() constants.APIPath {
 
 func (m *MACAddress) GetNetboxObject() *NetboxObject {
 	return &m.NetboxObject
+}
+
+type VirtualChassis struct {
+	NetboxObject
+	Name     string  `json:"name,omitempty"`
+	Domain   string  `json:"domain,omitempty"`
+	Master   *Device `json:"master,omitempty"`
+	Comments string  `json:"comments,omitempty"`
+}
+
+func (vc VirtualChassis) String() string {
+	return fmt.Sprintf("VirtualChassis{Name: %s, Domain: %s}", vc.Name, vc.Domain)
+}
+
+func (vc *VirtualChassis) GetID() int {
+	return vc.ID
+}
+
+func (vc *VirtualChassis) GetObjectType() constants.ContentType {
+	return constants.ContentTypeDcimVirtualChassis
+}
+
+func (vc *VirtualChassis) GetAPIPath() constants.APIPath {
+	return constants.VirtualChassisAPIPath
+}
+
+func (vc *VirtualChassis) GetNetboxObject() *NetboxObject {
+	return &vc.NetboxObject
+}
+
+type CableStatus struct {
+	Choice
+}
+
+var (
+	CableStatusConnected       = CableStatus{Choice{Value: "connected", Label: "Connected"}}
+	CableStatusPlanned         = CableStatus{Choice{Value: "planned", Label: "Planned"}}
+	CableStatusDecommissioning = CableStatus{Choice{Value: "decommissioning", Label: "Decommissioning"}}
+)
+
+type CableTermination struct {
+	ObjectType constants.ContentType `json:"object_type"`
+	ObjectID   int                   `json:"object_id"`
+}
+
+type Cable struct {
+	NetboxObject
+	Type          string             `json:"type,omitempty"`
+	Status        *CableStatus       `json:"status,omitempty"`
+	Tenant        *Tenant            `json:"tenant,omitempty"`
+	Label         string             `json:"label,omitempty"`
+	Color         constants.Color    `json:"color,omitempty"`
+	ATerminations []CableTermination `json:"a_terminations,omitempty"`
+	BTerminations []CableTermination `json:"b_terminations,omitempty"`
+	Comments      string             `json:"comments,omitempty"`
+}
+
+func (c Cable) String() string {
+	return fmt.Sprintf(
+		"Cable{Label: %s, A: %v, B: %v}",
+		c.Label,
+		c.ATerminations,
+		c.BTerminations,
+	)
+}
+
+func (c *Cable) GetID() int {
+	return c.ID
+}
+
+func (c *Cable) GetObjectType() constants.ContentType {
+	return constants.ContentTypeDcimCable
+}
+
+func (c *Cable) GetAPIPath() constants.APIPath {
+	return constants.CablesAPIPath
+}
+
+func (c *Cable) GetNetboxObject() *NetboxObject {
+	return &c.NetboxObject
 }

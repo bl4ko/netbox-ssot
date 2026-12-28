@@ -24,6 +24,21 @@ type IDObject struct {
 	ID int `json:"id"`
 }
 
+func isScalarZeroPointer(wasPointer bool, v reflect.Value) bool {
+	if !wasPointer || !v.IsValid() {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	default:
+		return false
+	}
+}
+
 func HasPriorityOver(newObj, existingObj interface{}, source2priority map[string]int) bool {
 	newObject := reflect.ValueOf(newObj)
 	existingObject := reflect.ValueOf(existingObj)
@@ -147,12 +162,15 @@ func JSONDiffMapExceptID(
 
 		newObjectField := newObject.Field(i)
 		existingObjectField := existingObject.Field(i)
+		wasPointer := false
 		if newObjectField.Kind() == reflect.Pointer {
+			wasPointer = true
 			newObjectField = newObjectField.Elem()
 			existingObjectField = existingObjectField.Elem()
 		}
 
-		if !resetFields && (!newObjectField.IsValid() || newObjectField.IsZero()) {
+		if !resetFields &&
+			(!newObjectField.IsValid() || (!isScalarZeroPointer(wasPointer, newObjectField) && newObjectField.IsZero())) {
 			continue
 		}
 
@@ -346,6 +364,19 @@ func convertSliceToComparableSlice(slice reflect.Value) (reflect.Value, error) {
 		firstElement = firstElement.Elem()
 	}
 	if firstElement.Kind() == reflect.Struct {
+		if firstElement.Type() == reflect.TypeOf(objects.CableTermination{}) {
+			termSlice := make([]objects.CableTermination, 0, slice.Len())
+			for i := 0; i < slice.Len(); i++ {
+				element := slice.Index(i)
+				if element.Kind() == reflect.Pointer {
+					element = element.Elem()
+				}
+				if term, ok := element.Interface().(objects.CableTermination); ok {
+					termSlice = append(termSlice, term)
+				}
+			}
+			return reflect.ValueOf(termSlice), nil
+		}
 		if !firstElement.FieldByName("ID").IsValid() {
 			return reflect.ValueOf(
 					nil,
@@ -506,8 +537,10 @@ func addPrimaryDiff(
 	diffMap map[string]interface{},
 ) {
 	switch {
+	case !existingField.IsValid():
+		diffMap[jsonTag] = newField.Interface()
 	case newField.IsZero():
-		if !existingField.IsZero() {
+		if !existingField.IsZero() && hasPriority {
 			diffMap[jsonTag] = reflect.Zero(newField.Type()).Interface()
 		}
 	case existingField.IsZero():
