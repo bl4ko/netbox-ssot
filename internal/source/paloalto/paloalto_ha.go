@@ -69,6 +69,7 @@ type HALocalInfo struct {
 	HA2IPAddr       string             `xml:"ha2-ipaddr"`
 	HA2MACAddr      string             `xml:"ha2-macaddr"`
 	HA2BackupIPAddr string             `xml:"ha2-backup-ipaddr"`
+	DeviceID        string             `xml:"device-id"`
 	ActiveActive    HAActiveActiveInfo `xml:"active-active"`
 }
 
@@ -88,6 +89,7 @@ type HAPeerInfo struct {
 	HA2IPAddr       string             `xml:"ha2-ipaddr"`
 	HA2MACAddr      string             `xml:"ha2-macaddr"`
 	HA2BackupIPAddr string             `xml:"ha2-backup-ipaddr"`
+	DeviceID        string             `xml:"device-id"`
 	ActiveActive    HAActiveActiveInfo `xml:"active-active"`
 }
 
@@ -192,8 +194,8 @@ func buildHAInfo(result HAAllResult, cfg ha.Config, sysInfo map[string]string) *
 	localPrio := parsePriority(firstNonEmpty(local.Priority, cfg.ElectionDevicePriority))
 	peerPrio := parsePriority(peer.Priority)
 
-	localDevID := parseOptionalInt(firstNonEmpty(local.ActiveActive.DeviceID, cfg.AaDeviceId))
-	peerDevID := parseOptionalInt(peer.ActiveActive.DeviceID)
+	localDevID := parseOptionalInt(firstNonEmpty(local.DeviceID, local.ActiveActive.DeviceID, cfg.AaDeviceId))
+	peerDevID := parseOptionalInt(firstNonEmpty(peer.DeviceID, peer.ActiveActive.DeviceID))
 	if mode == haModeActiveActive {
 		localDevID, peerDevID = inferActiveActiveDeviceIDs(localDevID, peerDevID)
 	}

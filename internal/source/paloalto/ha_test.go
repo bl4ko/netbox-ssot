@@ -1478,6 +1478,137 @@ func TestPaloAltoHAUnavailabilityDoesNotOrphanHAObjects(t *testing.T) {
 	}
 }
 
+func TestPaloAltoActiveActiveDirectDeviceIDTag(t *testing.T) {
+	haOpXML := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Active</mode>
+  <local-info>
+    <state>active-secondary</state>
+    <priority>100</priority>
+    <group>7</group>
+    <device-id>1</device-id>
+  </local-info>
+  <peer-info>
+    <conn-status>up</conn-status>
+    <state>active-primary</state>
+    <priority>100</priority>
+    <platform-model>PA-5220</platform-model>
+    <serial-num>SER-DIR-0</serial-num>
+    <build-rel>11.1.0</build-rel>
+    <device-id>0</device-id>
+  </peer-info>
+</group>`
+	fw := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-dir-1</devicename><serial>SER-DIR-1</serial><model>PA-5220</model><sw-version>11.1.0</sw-version>`,
+		haOpXML,
+		`not-found`,
+	)
+	_, srv := newFakeNetboxForHA(t)
+	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SystemInfo = fw.SystemInfo
+	if err := pas.initHAInfo(fw); err != nil {
+		t.Fatalf("initHAInfo() error = %v", err)
+	}
+	if err := pas.Sync(nbi); err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	if pas.NBFirewall.VCPosition == nil || *pas.NBFirewall.VCPosition != 2 {
+		t.Errorf("local device-id 1 expected VCPosition 2, got %v", pas.NBFirewall.VCPosition)
+	}
+	if pas.NBPeerFirewall == nil || pas.NBPeerFirewall.VCPosition == nil || *pas.NBPeerFirewall.VCPosition != 1 {
+		t.Errorf("peer device-id 0 expected VCPosition 1, got %+v", pas.NBPeerFirewall)
+	}
+	if pas.NBVirtualChassis.Master == nil || pas.NBVirtualChassis.Master.ID != pas.NBPeerFirewall.ID {
+		t.Errorf("expected active-primary peer to be VC master, got %+v", pas.NBVirtualChassis.Master)
+	}
+}
+
+func TestPaloAltoHADryRunEndToEnd(t *testing.T) {
+	haOpXML := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info>
+    <state>active</state><priority>100</priority><group>1</group>
+    <mgmt-ip>10.0.0.1/24</mgmt-ip><ha1-ipaddr>192.168.100.1</ha1-ipaddr>
+  </local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority>
+    <mgmt-ip>10.0.0.2/24</mgmt-ip><platform-model>PA-3220</platform-model>
+    <serial-num>SER-DRY-2</serial-num><build-rel>11.1.0</build-rel>
+    <ha1-ipaddr>192.168.100.2</ha1-ipaddr>
+  </peer-info>
+</group>`
+	haCfgXML := `<enabled>yes</enabled>
+<group><group-id>1</group-id><mode><active-passive/></mode></group>
+<interface>
+  <ha1><port>ha1-a</port><ip-address>192.168.100.1</ip-address><netmask>255.255.255.252</netmask></ha1>
+</interface>`
+
+	fw := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-dry-1</devicename><serial>SER-DRY-1</serial><model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+		haOpXML,
+		haCfgXML,
+	)
+	fb, srv := newFakeNetboxForHA(t)
+	host, port := parseTestHostPort(t, srv.URL)
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), constants.CtxSourceKey, "pa-dry")
+	nbi := inventory.NewNetboxInventory(ctx, l, &parser.NetboxConfig{
+		HTTPScheme: "http",
+		Hostname:   host,
+		Port:       port,
+		APIToken:   "token",
+		Timeout:    constants.DefaultAPITimeout,
+	}, true)
+	if err := nbi.Init(); err != nil {
+		t.Fatalf("nbi.Init(dryRun=true) error = %v", err)
+	}
+
+	pas := &PaloAltoSource{}
+	pas.Logger = l
+	pas.Ctx = ctx
+	pas.SourceConfig = &parser.SourceConfig{
+		Name:              "pa-dry",
+		HostSiteRelations: utils.RegexRelations{},
+		SyncHACables:      true,
+	}
+	pas.SourceNameTag = &objects.Tag{ID: 2, Name: "pa-src", Slug: "pa-src"}
+	pas.SourceTypeTag = &objects.Tag{ID: 3, Name: "paloalto", Slug: "paloalto"}
+	pas.SystemInfo = fw.SystemInfo
+	if err := pas.initHAInfo(fw); err != nil {
+		t.Fatalf("initHAInfo() error = %v", err)
+	}
+	if err := pas.Sync(nbi); err != nil {
+		t.Fatalf("Sync(dryRun=true) error = %v", err)
+	}
+
+	if len(fb.creates) != 0 || len(fb.patches) != 0 {
+		t.Errorf("dry-run must perform 0 NetBox writes, got creates=%v patches=%v", fb.creates, fb.patches)
+	}
+	vc, ok := nbi.GetVirtualChassis("ha-group-1-SER-DRY-1-SER-DRY-2")
+	if !ok || vc.Master == nil || vc.Master.ID != pas.NBFirewall.ID {
+		t.Fatalf("expected dry-run VC with master=%d, got %+v", pas.NBFirewall.ID, vc)
+	}
+	if pas.NBPeerFirewall == nil {
+		t.Fatal("expected dry-run peer firewall in inventory")
+	}
+	localHA1, ok1 := nbi.GetInterface("ha1-a", pas.NBFirewall.ID)
+	peerHA1, ok2 := nbi.GetInterface("ha1-a", pas.NBPeerFirewall.ID)
+	if !ok1 || !ok2 {
+		t.Fatalf("expected ha1-a on both devices in dry-run (local=%v, peer=%v)", ok1, ok2)
+	}
+	termA := []objects.CableTermination{{ObjectType: constants.ContentTypeDcimInterface, ObjectID: localHA1.ID}}
+	termB := []objects.CableTermination{{ObjectType: constants.ContentTypeDcimInterface, ObjectID: peerHA1.ID}}
+	if _, ok := nbi.GetCableByTerminations(termA, termB); !ok {
+		t.Error("expected HA1 cable in dry-run inventory")
+	}
+}
+
 func TestFormatIPWithNetmask(t *testing.T) {
 	tests := []struct {
 		name    string

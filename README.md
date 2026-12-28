@@ -142,6 +142,7 @@ Example configuration can be found [here](#example-config).
 | `source.interfaceFilter`                 | Regex representation of interface names to be ignored (e.g. `(cali\|vxlan\|flannel\|[a-f0-9]{15})`)                      | all                        | string   | any                                      | []         | No       |
 | `source.continueOnError`                 | Continue syncing remaining objects even if one sync function fails.                                                       | all                        | bool     | [true, false]                            | false      | No       |
 | `source.collectArpData`                  | Collect data from the arp table of the device.                                                                           | [**paloalto**, **ios-xe**] | bool     | [true, false]                            | false      | No       |
+| `source.syncHACables`                    | Create physical NetBox cables between detected HA link interfaces (HA Virtual Chassis discovery is always automatic).    | [**paloalto**]             | bool     | [true, false]                            | false      | No       |
 | `source.ignoreAssetTags`                 | Don't sync asset tags of devices.                                                                                        | all                        | bool     | [true, false]                            | false      | No       |
 | `source.ignoreSerialNumbers`             | Don't sync serial numbers of devices.                                                                                    | all                        | bool     | [true, false]                            | false      | No       |
 | `source.ignoreVMTemplates`               | Don't sync vm templates.                                                                                                 | [**vmware**, **proxmox**]  | bool     | [true, false]                            | false      | No       |
@@ -254,6 +255,7 @@ source:
     vlanTenantRelations:
       - .* = MyTenant
     collectArpData: true
+    syncHACables: false
 
   - name: dnacenter
     type: dnac
