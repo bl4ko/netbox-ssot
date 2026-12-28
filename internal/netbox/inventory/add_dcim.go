@@ -416,8 +416,10 @@ func (nbi *NetboxInventory) AddDevice(
 			newDevice.AddTag(nbi.IgnoreDeviceTypeTag)
 		}
 
-		shouldClearVC := clearVirtualChassis && newDevice.VirtualChassis == nil &&
-			utils.HasPriorityOver(newDevice, oldDevice, nbi.SourcePriority)
+		shouldClearVC, err := nbi.prepareVirtualChassisDetach(ctx, oldDevice, newDevice, clearVirtualChassis)
+		if err != nil {
+			return nil, err
+		}
 		if shouldClearVC && oldDevice.GetCustomField(constants.CustomFieldHAStateName) != nil {
 			newDevice.SetCustomField(constants.CustomFieldHAStateName, nil)
 		}
@@ -613,6 +615,10 @@ func (nbi *NetboxInventory) AddVirtualChassis(
 				patchedVC = &merged
 			}
 			nbi.virtualChassisIndexByName[newVC.Name] = patchedVC
+			if nbi.virtualChassisIndexByID == nil {
+				nbi.virtualChassisIndexByID = make(map[int]*objects.VirtualChassis)
+			}
+			nbi.virtualChassisIndexByID[patchedVC.ID] = patchedVC
 		} else {
 			nbi.Logger.Debugf(ctx, "VirtualChassis %s already exists in Netbox and is up to date...", newVC.Name)
 		}
@@ -622,9 +628,94 @@ func (nbi *NetboxInventory) AddVirtualChassis(
 		if err != nil {
 			return nil, err
 		}
+		if nbi.virtualChassisIndexByName == nil {
+			nbi.virtualChassisIndexByName = make(map[string]*objects.VirtualChassis)
+		}
+		if nbi.virtualChassisIndexByID == nil {
+			nbi.virtualChassisIndexByID = make(map[int]*objects.VirtualChassis)
+		}
 		nbi.virtualChassisIndexByName[createdVC.Name] = createdVC
+		nbi.virtualChassisIndexByID[createdVC.ID] = createdVC
 	}
 	return nbi.virtualChassisIndexByName[newVC.Name], nil
+}
+
+func (nbi *NetboxInventory) prepareVirtualChassisDetach(
+	ctx context.Context,
+	oldDevice *objects.Device,
+	newDevice *objects.Device,
+	clearVirtualChassis bool,
+) (bool, error) {
+	if !utils.HasPriorityOver(newDevice, oldDevice, nbi.SourcePriority) {
+		return false, nil
+	}
+
+	detachingToStandalone := clearVirtualChassis && newDevice.VirtualChassis == nil
+	movingVC := oldDevice.VirtualChassis != nil && newDevice.VirtualChassis != nil &&
+		newDevice.VirtualChassis.ID != oldDevice.VirtualChassis.ID
+	if !detachingToStandalone && !movingVC {
+		return false, nil
+	}
+
+	if oldDevice.VirtualChassis == nil {
+		return detachingToStandalone, nil
+	}
+
+	nbi.virtualChassisLock.Lock()
+	defer nbi.virtualChassisLock.Unlock()
+
+	vc := nbi.lookupVirtualChassisLocked(oldDevice.VirtualChassis)
+	if vc == nil || !nbi.isSSOTManaged(&vc.NetboxObject) {
+		nbi.Logger.Debugf(
+			ctx,
+			"VirtualChassis %s is not managed by netbox-ssot; preserving membership of device %s",
+			oldDevice.VirtualChassis,
+			oldDevice.Name,
+		)
+		return false, nil
+	}
+
+	if vc.Master != nil && vc.Master.ID == oldDevice.ID {
+		nbi.Logger.Debugf(
+			ctx,
+			"Clearing master %s from VirtualChassis %s before detaching device...",
+			oldDevice.Name,
+			vc.Name,
+		)
+		patchedVC, err := service.Patch[objects.VirtualChassis](
+			ctx,
+			nbi.NetboxAPI,
+			vc.ID,
+			map[string]interface{}{"master": nil},
+		)
+		if err != nil {
+			return false, fmt.Errorf("clear master on virtual chassis %s: %w", vc.Name, err)
+		}
+		if nbi.DryRun {
+			merged := *vc
+			merged.Master = nil
+			patchedVC = &merged
+		}
+		nbi.virtualChassisIndexByName[vc.Name] = patchedVC
+		nbi.virtualChassisIndexByID[patchedVC.ID] = patchedVC
+	}
+
+	return detachingToStandalone, nil
+}
+
+func (nbi *NetboxInventory) lookupVirtualChassisLocked(ref *objects.VirtualChassis) *objects.VirtualChassis {
+	if ref == nil {
+		return nil
+	}
+	if vc, ok := nbi.virtualChassisIndexByID[ref.ID]; ok {
+		return vc
+	}
+	if ref.Name != "" {
+		if vc, ok := nbi.virtualChassisIndexByName[ref.Name]; ok {
+			return vc
+		}
+	}
+	return nil
 }
 
 func terminationSideKey(terms []objects.CableTermination) string {

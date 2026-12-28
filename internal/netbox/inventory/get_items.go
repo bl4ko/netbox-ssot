@@ -230,6 +230,16 @@ func (nbi *NetboxInventory) GetVirtualChassis(name string) (*objects.VirtualChas
 	return vc, true
 }
 
+func (nbi *NetboxInventory) GetVirtualChassisByID(vcID int) (*objects.VirtualChassis, bool) {
+	nbi.virtualChassisLock.Lock()
+	defer nbi.virtualChassisLock.Unlock()
+	vc, ok := nbi.virtualChassisIndexByID[vcID]
+	if !ok {
+		return nil, false
+	}
+	return vc, true
+}
+
 func (nbi *NetboxInventory) GetCableByTerminations(
 	a, b []objects.CableTermination,
 ) (*objects.Cable, bool) {

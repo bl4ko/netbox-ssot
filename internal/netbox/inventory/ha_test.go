@@ -19,13 +19,14 @@ import (
 )
 
 type fakeHANetbox struct {
-	mu      sync.Mutex
-	nextID  int
-	devices map[int]map[string]any
-	vcs     map[int]map[string]any
-	cables  map[int]map[string]any
-	patches map[string][]map[string]any
-	creates map[string][]map[string]any
+	mu         sync.Mutex
+	nextID     int
+	devices    map[int]map[string]any
+	vcs        map[int]map[string]any
+	cables     map[int]map[string]any
+	patches    map[string][]map[string]any
+	patchOrder []string
+	creates    map[string][]map[string]any
 }
 
 func newFakeHANetbox(t *testing.T) (*fakeHANetbox, *httptest.Server) {
@@ -84,7 +85,13 @@ func newFakeHANetbox(t *testing.T) (*fakeHANetbox, *httptest.Server) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
+			if errMsg := f.validateDevicePatch(r.URL.Path, body); errMsg != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, errMsg)
+				return
+			}
 			f.patches[r.URL.Path] = append(f.patches[r.URL.Path], body)
+			f.patchOrder = append(f.patchOrder, r.URL.Path)
 			stored := f.applyPatch(r.URL.Path, body)
 			if err := json.NewEncoder(w).Encode(stored); err != nil {
 				t.Errorf("encode PATCH %s: %v", r.URL.Path, err)
@@ -123,24 +130,60 @@ func normalizeResponseBody(path string, body map[string]any) {
 	if tagIDs, ok := body["tags"].([]any); ok {
 		tags := make([]any, 0, len(tagIDs))
 		for _, raw := range tagIDs {
-			if id, isNum := raw.(float64); isNum && int(id) == 1 {
+			if extractRefID(raw) == 1 {
 				tags = append(tags, map[string]any{"id": 1, "name": constants.SsotTagName, "slug": "netbox-ssot"})
 			}
 		}
 		body["tags"] = tags
 	}
 	if path == string(constants.VirtualChassisAPIPath) {
-		if masterID, ok := body["master"].(float64); ok {
-			body["master"] = map[string]any{"id": int(masterID)}
+		if masterID := extractRefID(body["master"]); masterID != 0 {
+			body["master"] = map[string]any{"id": masterID}
 		}
 	}
 	if path == string(constants.DevicesAPIPath) {
-		if siteID, ok := body["site"].(float64); ok {
-			body["site"] = map[string]any{"id": int(siteID)}
+		if siteID := extractRefID(body["site"]); siteID != 0 {
+			body["site"] = map[string]any{"id": siteID}
 		}
-		if vcID, ok := body["virtual_chassis"].(float64); ok {
-			body["virtual_chassis"] = map[string]any{"id": int(vcID)}
+		if vcID := extractRefID(body["virtual_chassis"]); vcID != 0 {
+			body["virtual_chassis"] = map[string]any{"id": vcID}
 		}
+	}
+}
+
+func (f *fakeHANetbox) validateDevicePatch(path string, body map[string]any) string {
+	if !strings.HasPrefix(path, string(constants.DevicesAPIPath)) {
+		return ""
+	}
+	vcVal, hasVC := body["virtual_chassis"]
+	if !hasVC {
+		return ""
+	}
+	idStr := strings.Trim(strings.TrimPrefix(path, string(constants.DevicesAPIPath)), "/")
+	devID, err := strconv.Atoi(idStr)
+	if err != nil {
+		return ""
+	}
+	newVCID := extractRefID(vcVal)
+	for vcID, vc := range f.vcs {
+		if extractRefID(vc["master"]) == devID && newVCID != vcID {
+			return `{"virtual_chassis":["Device cannot be removed from virtual chassis ` +
+				`because it is currently designated as its master."]}`
+		}
+	}
+	return ""
+}
+
+func extractRefID(raw any) int {
+	switch v := raw.(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	case map[string]any:
+		return extractRefID(v["id"])
+	default:
+		return 0
 	}
 }
 
@@ -260,6 +303,13 @@ func TestVirtualChassisAndClearMembership(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddDevice(ClearVirtualChassis) error = %v", err)
 	}
+	vcPatches := f.patches["/api/dcim/virtual-chassis/50/"]
+	if len(vcPatches) != 2 {
+		t.Fatalf("expected 2 VC patches (set master then clear master), got %v", vcPatches)
+	}
+	if masterVal, hasMaster := vcPatches[1]["master"]; !hasMaster || masterVal != nil {
+		t.Errorf("expected second VC patch to clear master=null, got %#v", vcPatches[1])
+	}
 	devPatches := f.patches["/api/dcim/devices/60/"]
 	if len(devPatches) != 1 {
 		t.Fatalf("expected 1 device patch clearing VC, got %v", devPatches)
@@ -273,6 +323,47 @@ func TestVirtualChassisAndClearMembership(t *testing.T) {
 	cf, ok := devPatches[0]["custom_fields"].(map[string]any)
 	if !ok || cf[constants.CustomFieldHAStateName] != nil {
 		t.Errorf("expected ha_state=null in custom_fields patch, got %#v", devPatches[0]["custom_fields"])
+	}
+}
+
+func TestClearMembershipSkipsManualVirtualChassis(t *testing.T) {
+	f, srv := newFakeHANetbox(t)
+	ssotTag := map[string]any{"id": 1, "name": constants.SsotTagName, "slug": "netbox-ssot"}
+	f.vcs[55] = map[string]any{
+		"id":     55,
+		"name":   "manual-vc",
+		"master": map[string]any{"id": 65, "name": "fw-manual"},
+		"tags":   []any{},
+	}
+	f.devices[65] = map[string]any{
+		"id":              65,
+		"name":            "fw-manual",
+		"site":            map[string]any{"id": 10, "name": "dc1"},
+		"serial":          "SER-MAN",
+		"virtual_chassis": map[string]any{"id": 55, "name": "manual-vc"},
+		"vc_position":     1,
+		"vc_priority":     100,
+		"tags":            []any{ssotTag},
+		"custom_fields":   map[string]any{"source": "pa-src", "orphan_last_seen": nil},
+	}
+
+	nbi := newTestHAInventory(t, srv.URL, false, []string{"pa-src"})
+	dev, err := nbi.AddDevice(nbi.Ctx, &objects.Device{
+		Name:         "fw-manual",
+		Site:         &objects.Site{NetboxObject: objects.NetboxObject{ID: 10}},
+		SerialNumber: "SER-MAN",
+	}, DeviceSyncOptions{ClearVirtualChassis: true})
+	if err != nil {
+		t.Fatalf("AddDevice() error = %v", err)
+	}
+	if len(f.patches["/api/dcim/virtual-chassis/55/"]) != 0 {
+		t.Errorf("manual VC should not be patched, got %v", f.patches["/api/dcim/virtual-chassis/55/"])
+	}
+	if len(f.patches["/api/dcim/devices/65/"]) != 0 {
+		t.Errorf("device in manual VC should not be detached, got %v", f.patches["/api/dcim/devices/65/"])
+	}
+	if dev.VirtualChassis == nil || dev.VirtualChassis.ID != 55 {
+		t.Errorf("expected device to stay in manual VC 55, got %+v", dev.VirtualChassis)
 	}
 }
 

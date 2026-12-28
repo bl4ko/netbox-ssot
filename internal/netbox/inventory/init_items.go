@@ -1194,9 +1194,11 @@ func (nbi *NetboxInventory) initVirtualChassis(ctx context.Context) error {
 		return fmt.Errorf("get all virtual chassis: %w", err)
 	}
 	nbi.virtualChassisIndexByName = make(map[string]*objects.VirtualChassis, len(nbVCs))
+	nbi.virtualChassisIndexByID = make(map[int]*objects.VirtualChassis, len(nbVCs))
 	for i := range nbVCs {
 		vc := &nbVCs[i]
 		nbi.virtualChassisIndexByName[vc.Name] = vc
+		nbi.virtualChassisIndexByID[vc.ID] = vc
 		nbi.OrphanManager.AddItem(vc)
 	}
 	nbi.Logger.Debug(

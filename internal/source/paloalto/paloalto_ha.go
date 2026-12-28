@@ -114,15 +114,16 @@ type HAMemberInfo struct {
 }
 
 type HAInfo struct {
-	Enabled     bool
-	Mode        string
-	GroupID     int
-	Description string
-	ConnStatus  string
-	RunningSync string
-	Local       HAMemberInfo
-	Peer        HAMemberInfo
-	Links       []HALink
+	Enabled            bool
+	ExplicitlyDisabled bool
+	Mode               string
+	GroupID            int
+	Description        string
+	ConnStatus         string
+	RunningSync        string
+	Local              HAMemberInfo
+	Peer               HAMemberInfo
+	Links              []HALink
 }
 
 func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
@@ -134,7 +135,17 @@ func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
 	if err := xml.Unmarshal(haXMLResponse, &resp); err != nil {
 		return fmt.Errorf("unmarshal ha info: %w", err)
 	}
-	if !strings.EqualFold(strings.TrimSpace(resp.Result.Enabled), "yes") {
+	switch strings.ToLower(strings.TrimSpace(resp.Result.Enabled)) {
+	case "yes":
+	case "no":
+		pas.HAInfo = &HAInfo{Enabled: false, ExplicitlyDisabled: true}
+		return nil
+	default:
+		pas.Logger.Warningf(
+			pas.Ctx,
+			"paloalto HA status is absent or ambiguous (%q); preserving existing Virtual Chassis membership",
+			resp.Result.Enabled,
+		)
 		pas.HAInfo = nil
 		return nil
 	}
@@ -362,6 +373,10 @@ func (pas *PaloAltoSource) isHAEnabled() bool {
 	return pas.HAInfo != nil && pas.HAInfo.Enabled
 }
 
+func (pas *PaloAltoSource) isHAExplicitlyDisabled() bool {
+	return pas.HAInfo != nil && !pas.HAInfo.Enabled && pas.HAInfo.ExplicitlyDisabled
+}
+
 func (pas *PaloAltoSource) shouldSyncDataplaneIPs() bool {
 	if !pas.isHAEnabled() {
 		return true
@@ -374,7 +389,11 @@ func (pas *PaloAltoSource) shouldSyncDataplaneIPs() bool {
 	}
 }
 
-func (pas *PaloAltoSource) virtualChassisName(localDeviceName string) string {
+func (pas *PaloAltoSource) virtualChassisName(
+	nbi *inventory.NetboxInventory,
+	localDeviceName string,
+	localSiteID int,
+) string {
 	if pas.HAInfo.Description != "" {
 		return pas.HAInfo.Description
 	}
@@ -387,12 +406,42 @@ func (pas *PaloAltoSource) virtualChassisName(localDeviceName string) string {
 		}
 		return fmt.Sprintf("ha-group-%d-%s-%s", pas.HAInfo.GroupID, first, second)
 	}
+	if existing := pas.existingLocalVirtualChassis(nbi, localDeviceName, localSiteID); existing != nil {
+		return existing.Name
+	}
 	return fmt.Sprintf("%s-ha-group-%d", localDeviceName, pas.HAInfo.GroupID)
+}
+
+func (pas *PaloAltoSource) existingLocalVirtualChassis(
+	nbi *inventory.NetboxInventory,
+	localDeviceName string,
+	localSiteID int,
+) *objects.VirtualChassis {
+	if pas.NBVirtualChassis != nil && pas.NBVirtualChassis.Name != "" {
+		return pas.NBVirtualChassis
+	}
+	var dev *objects.Device
+	if existing, ok := nbi.GetDevice(localDeviceName, localSiteID); ok {
+		dev = existing
+	} else if existing, ok := nbi.GetDeviceBySerial(pas.HAInfo.Local.Serial); ok {
+		dev = existing
+	}
+	if dev == nil || dev.VirtualChassis == nil {
+		return nil
+	}
+	if vc, ok := nbi.GetVirtualChassisByID(dev.VirtualChassis.ID); ok && vc.Name != "" {
+		return vc
+	}
+	if dev.VirtualChassis.Name != "" {
+		return dev.VirtualChassis
+	}
+	return nil
 }
 
 func (pas *PaloAltoSource) ensureVirtualChassis(
 	nbi *inventory.NetboxInventory,
 	localDeviceName string,
+	localSiteID int,
 	master *objects.Device,
 ) (*objects.VirtualChassis, error) {
 	vcStruct := &objects.VirtualChassis{
@@ -403,7 +452,7 @@ func (pas *PaloAltoSource) ensureVirtualChassis(
 				constants.CustomFieldHAModeName: pas.HAInfo.Mode,
 			},
 		},
-		Name:   pas.virtualChassisName(localDeviceName),
+		Name:   pas.virtualChassisName(nbi, localDeviceName, localSiteID),
 		Domain: fmt.Sprintf("ha-group-%d", pas.HAInfo.GroupID),
 		Master: master,
 	}
@@ -614,7 +663,11 @@ func (pas *PaloAltoSource) syncVirtualChassisMaster(nbi *inventory.NetboxInvento
 	if master == nil {
 		return nil
 	}
-	updatedVC, err := pas.ensureVirtualChassis(nbi, pas.NBFirewall.Name, master)
+	var siteID int
+	if pas.NBFirewall.Site != nil {
+		siteID = pas.NBFirewall.Site.ID
+	}
+	updatedVC, err := pas.ensureVirtualChassis(nbi, pas.NBFirewall.Name, siteID, master)
 	if err != nil {
 		return fmt.Errorf("update virtual chassis master: %w", err)
 	}

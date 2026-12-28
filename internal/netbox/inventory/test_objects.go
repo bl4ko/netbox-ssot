@@ -591,6 +591,7 @@ var MockInventory = &NetboxInventory{
 	devicesIndexByID:                 MockExistingDevicesByID,
 	devicesLock:                      sync.Mutex{},
 	virtualChassisIndexByName:        map[string]*objects.VirtualChassis{},
+	virtualChassisIndexByID:          map[int]*objects.VirtualChassis{},
 	virtualChassisLock:               sync.Mutex{},
 	cablesIndexByKey:                 map[string]*objects.Cable{},
 	cablesByTermination:              map[objects.CableTermination]*objects.Cable{},

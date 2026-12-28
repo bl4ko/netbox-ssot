@@ -110,7 +110,11 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 
 	var deviceOpts []inventory.DeviceSyncOptions
 	if pas.isHAEnabled() {
-		nbVC, vcErr := pas.ensureVirtualChassis(nbi, deviceName, nil)
+		var siteID int
+		if deviceSite != nil {
+			siteID = deviceSite.ID
+		}
+		nbVC, vcErr := pas.ensureVirtualChassis(nbi, deviceName, siteID, nil)
 		if vcErr != nil {
 			return fmt.Errorf("add virtual chassis: %w", vcErr)
 		}
@@ -121,7 +125,7 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 		if pas.HAInfo.Local.State != "" {
 			deviceStruct.SetCustomField(constants.CustomFieldHAStateName, pas.HAInfo.Local.State)
 		}
-	} else {
+	} else if pas.isHAExplicitlyDisabled() {
 		deviceOpts = append(deviceOpts, inventory.DeviceSyncOptions{ClearVirtualChassis: true})
 	}
 
