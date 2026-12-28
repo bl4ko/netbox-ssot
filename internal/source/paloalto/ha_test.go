@@ -67,6 +67,10 @@ func newFakePaloAltoFirewall(
 					_, _ = io.WriteString(w, `<response status="success" code="7"><result/></response>`)
 					return
 				}
+				if haConfigXML == "error" {
+					_, _ = io.WriteString(w, `<response status="error" code="15"><msg><line>Operation denied</line></msg></response>`)
+					return
+				}
 				_, _ = fmt.Fprintf(
 					w,
 					`<response status="success"><result><high-availability>%s</high-availability></result></response>`,
@@ -1398,19 +1402,34 @@ func TestPaloAltoHAUnavailabilityDoesNotOrphanHAObjects(t *testing.T) {
 </interface>`
 
 	scenarios := []struct {
-		name    string
-		haOpXML string
-		skipOp  bool
+		name        string
+		haOpXML     string
+		haConfigXML string
+		skipOp      bool
 	}{
 		{
 			name: "peer unreachable without identity",
 			haOpXML: `<enabled>yes</enabled><group><mode>Active-Passive</mode>` +
 				`<local-info><state>active</state><priority>100</priority><group>1</group></local-info>` +
 				`<peer-info><conn-status>down</conn-status></peer-info></group>`,
+			haConfigXML: haCfgXML,
 		},
-		{name: "HA op command error", haOpXML: `error`},
-		{name: "absent enabled field", haOpXML: ``},
-		{name: "ambiguous enabled value", haOpXML: `<enabled>unknown</enabled>`},
+		{
+			name: "peer unreachable with serial still known",
+			haOpXML: `<enabled>yes</enabled><group><mode>Active-Passive</mode>` +
+				`<local-info><state>active</state><priority>100</priority><group>1</group>` +
+				`<mgmt-ip>10.0.0.1/24</mgmt-ip><ha1-ipaddr>192.168.100.1</ha1-ipaddr></local-info>` +
+				`<peer-info><conn-status>down</conn-status><serial-num>SER-O2</serial-num></peer-info></group>`,
+			haConfigXML: haCfgXML,
+		},
+		{
+			name:        "HA op available but HA config fetch error",
+			haOpXML:     initialHAXML,
+			haConfigXML: `error`,
+		},
+		{name: "HA op command error", haOpXML: `error`, haConfigXML: haCfgXML},
+		{name: "absent enabled field", haOpXML: ``, haConfigXML: haCfgXML},
+		{name: "ambiguous enabled value", haOpXML: `<enabled>unknown</enabled>`, haConfigXML: haCfgXML},
 		{name: "HAInfo nil", skipOp: true},
 	}
 
@@ -1441,7 +1460,7 @@ func TestPaloAltoHAUnavailabilityDoesNotOrphanHAObjects(t *testing.T) {
 					t,
 					`<devicename>fw-o1</devicename><serial>SER-O1</serial><model>PA-3220</model><sw-version>11.1.0</sw-version>`,
 					sc.haOpXML,
-					haCfgXML,
+					sc.haConfigXML,
 				)
 				if err := pas2.initHAInfo(fwNext); err != nil {
 					t.Fatalf("initHAInfo(%s) error = %v", sc.name, err)
@@ -1606,6 +1625,40 @@ func TestPaloAltoHADryRunEndToEnd(t *testing.T) {
 	termB := []objects.CableTermination{{ObjectType: constants.ContentTypeDcimInterface, ObjectID: peerHA1.ID}}
 	if _, ok := nbi.GetCableByTerminations(termA, termB); !ok {
 		t.Error("expected HA1 cable in dry-run inventory")
+	}
+}
+
+func TestPaloAltoHAConfigAbsentVsUnavailable(t *testing.T) {
+	haOpXML := `<enabled>yes</enabled><group><mode>Active-Passive</mode>` +
+		`<local-info><state>active</state><group>1</group></local-info></group>`
+	sysXML := `<devicename>fw-cfg</devicename><serial>SER-CFG-1</serial>` +
+		`<model>PA-440</model><sw-version>11.1.0</sw-version>`
+
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name            string
+		haCfgXML        string
+		wantUnavailable bool
+	}{
+		{name: "config not found is absent not unavailable", haCfgXML: "not-found", wantUnavailable: false},
+		{name: "config error sets ConfigUnavailable", haCfgXML: "error", wantUnavailable: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fw := newFakePaloAltoFirewall(t, sysXML, haOpXML, tt.haCfgXML)
+			pas := &PaloAltoSource{}
+			pas.Logger = l
+			pas.Ctx = context.WithValue(t.Context(), constants.CtxSourceKey, "pa-cfg")
+			pas.SystemInfo = fw.SystemInfo
+			if err := pas.initHAInfo(fw); err != nil {
+				t.Fatalf("initHAInfo() error = %v", err)
+			}
+			if pas.HAInfo == nil || pas.HAInfo.ConfigUnavailable != tt.wantUnavailable {
+				t.Fatalf("ConfigUnavailable = %v, want %v", pas.HAInfo.ConfigUnavailable, tt.wantUnavailable)
+			}
+		})
 	}
 }
 

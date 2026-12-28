@@ -118,6 +118,7 @@ type HAMemberInfo struct {
 type HAInfo struct {
 	Enabled            bool
 	ExplicitlyDisabled bool
+	ConfigUnavailable  bool
 	Mode               string
 	GroupID            int
 	Description        string
@@ -165,10 +166,12 @@ func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
 	}
 
 	var haCfg ha.Config
+	configUnavailable := false
 	cfg, err := c.Device.HaConfig.Get()
 	if err != nil {
 		var panosErr pangoerrors.Panos
 		if !errors.As(err, &panosErr) || !panosErr.ObjectNotFound() {
+			configUnavailable = true
 			pas.Logger.Warningf(pas.Ctx, "failed to fetch paloalto HA config (continuing with operational state): %s", err)
 		}
 	} else {
@@ -176,6 +179,7 @@ func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
 	}
 
 	pas.HAInfo = buildHAInfo(resp.Result, haCfg, pas.SystemInfo)
+	pas.HAInfo.ConfigUnavailable = configUnavailable
 	return nil
 }
 
@@ -552,7 +556,14 @@ func (pas *PaloAltoSource) syncHA(nbi *inventory.NetboxInventory) error {
 	if err := pas.syncVirtualChassisMaster(nbi); err != nil {
 		return err
 	}
+	if pas.HAInfo.ConfigUnavailable {
+		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, 0)
+	}
 	return pas.syncHALinks(nbi)
+}
+
+func (pas *PaloAltoSource) isPeerUnreachable() bool {
+	return pas.HAInfo.ConnStatus != "" && pas.HAInfo.ConnStatus != "up"
 }
 
 func (pas *PaloAltoSource) hasPeerIdentity() bool {
@@ -584,6 +595,9 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 				return err
 			}
 			pas.NBPeerFirewall = updated
+			if pas.isPeerUnreachable() {
+				nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
+			}
 			return pas.syncHAPeerManagementInterface(nbi, updated, peer.MgmtIP)
 		}
 	}
@@ -690,6 +704,9 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 		return fmt.Errorf("add HA peer device %s: %w", peerName, err)
 	}
 	pas.NBPeerFirewall = peerDevice
+	if pas.isPeerUnreachable() {
+		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
+	}
 	return pas.syncHAPeerManagementInterface(nbi, peerDevice, peer.MgmtIP)
 }
 
