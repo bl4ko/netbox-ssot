@@ -153,6 +153,7 @@ func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
 	switch strings.ToLower(strings.TrimSpace(resp.Result.Enabled)) {
 	case "yes":
 	case "no":
+		pas.Logger.Debugf(pas.Ctx, "paloalto HA is disabled (standalone mode)")
 		pas.HAInfo = &HAInfo{Enabled: false, ExplicitlyDisabled: true}
 		return nil
 	default:
@@ -180,6 +181,19 @@ func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
 
 	pas.HAInfo = buildHAInfo(resp.Result, haCfg, pas.SystemInfo)
 	pas.HAInfo.ConfigUnavailable = configUnavailable
+	pas.Logger.Debugf(
+		pas.Ctx,
+		"detected paloalto HA: mode=%s group=%d local_state=%s peer_state=%s "+
+			"peer_serial=%s conn_status=%s config_unavailable=%t links=%d",
+		pas.HAInfo.Mode,
+		pas.HAInfo.GroupID,
+		pas.HAInfo.Local.State,
+		pas.HAInfo.Peer.State,
+		pas.HAInfo.Peer.Serial,
+		pas.HAInfo.ConnStatus,
+		pas.HAInfo.ConfigUnavailable,
+		len(pas.HAInfo.Links),
+	)
 	return nil
 }
 
@@ -542,6 +556,12 @@ func (pas *PaloAltoSource) ensureVirtualChassis(
 func (pas *PaloAltoSource) syncHA(nbi *inventory.NetboxInventory) error {
 	if !pas.isHAEnabled() {
 		if !pas.isHAExplicitlyDisabled() && pas.NBFirewall != nil && pas.NBFirewall.VirtualChassis != nil {
+			pas.Logger.Debugf(
+				pas.Ctx,
+				"HA state unavailable for %s; retaining VirtualChassis ID %d and its members in orphan manager",
+				pas.NBFirewall.Name,
+				pas.NBFirewall.VirtualChassis.ID,
+			)
 			nbi.RetainVirtualChassisTree(pas.NBFirewall.VirtualChassis.ID, 0)
 		}
 		return nil
@@ -557,6 +577,12 @@ func (pas *PaloAltoSource) syncHA(nbi *inventory.NetboxInventory) error {
 		return err
 	}
 	if pas.HAInfo.ConfigUnavailable {
+		pas.Logger.Debugf(
+			pas.Ctx,
+			"HA config unavailable for %s; retaining VirtualChassis ID %d and HA links in orphan manager",
+			pas.NBFirewall.Name,
+			pas.NBVirtualChassis.ID,
+		)
 		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, 0)
 	}
 	return pas.syncHALinks(nbi)
@@ -573,6 +599,12 @@ func (pas *PaloAltoSource) hasPeerIdentity() bool {
 
 func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) error {
 	if !pas.hasPeerIdentity() {
+		pas.Logger.Debugf(
+			pas.Ctx,
+			"HA peer identity unavailable for %s; retaining existing peer objects in VirtualChassis ID %d",
+			pas.NBFirewall.Name,
+			pas.NBVirtualChassis.ID,
+		)
 		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
 		return nil
 	}
@@ -596,6 +628,13 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 			}
 			pas.NBPeerFirewall = updated
 			if pas.isPeerUnreachable() {
+				pas.Logger.Debugf(
+					pas.Ctx,
+					"HA peer %s has conn_status=%q; retaining existing peer objects in VirtualChassis ID %d",
+					updated.Name,
+					pas.HAInfo.ConnStatus,
+					pas.NBVirtualChassis.ID,
+				)
 				nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
 			}
 			return pas.syncHAPeerManagementInterface(nbi, updated, peer.MgmtIP)
@@ -705,6 +744,13 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 	}
 	pas.NBPeerFirewall = peerDevice
 	if pas.isPeerUnreachable() {
+		pas.Logger.Debugf(
+			pas.Ctx,
+			"HA peer %s has conn_status=%q; retaining existing peer objects in VirtualChassis ID %d",
+			peerDevice.Name,
+			pas.HAInfo.ConnStatus,
+			pas.NBVirtualChassis.ID,
+		)
 		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
 	}
 	return pas.syncHAPeerManagementInterface(nbi, peerDevice, peer.MgmtIP)

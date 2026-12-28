@@ -363,6 +363,13 @@ func (pas *PaloAltoSource) syncDataplaneIPs(
 		pas.syncIPs(nbi, nbIface, ips, prefixVlan)
 		return
 	}
+	pas.Logger.Debugf(
+		pas.Ctx,
+		"skipping dataplane IP sync on %s (ha_state=%s); retaining existing IPs on interface %s",
+		pas.NBFirewall.Name,
+		pas.HAInfo.Local.State,
+		nbIface.Name,
+	)
 	nbi.RetainInterfaceIPs(pas.NBFirewall, nbIface, ips)
 }
 
