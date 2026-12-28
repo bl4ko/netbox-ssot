@@ -116,19 +116,32 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 		if deviceSite != nil {
 			siteID = deviceSite.ID
 		}
-		nbVC, vcErr := pas.ensureVirtualChassis(nbi, deviceName, siteID, nil)
-		if vcErr != nil {
-			return fmt.Errorf("add virtual chassis: %w", vcErr)
+		if manualVC := pas.existingManualVirtualChassis(nbi, deviceName, siteID); manualVC != nil {
+			pas.Logger.Debugf(
+				pas.Ctx,
+				"existing VirtualChassis %s (ID %d) is not managed by netbox-ssot; preserving manual Virtual Chassis",
+				manualVC.Name,
+				manualVC.ID,
+			)
+			pas.NBVirtualChassis = manualVC
+			pas.usingManualVC = true
+		} else {
+			pas.usingManualVC = false
+			nbVC, vcErr := pas.ensureVirtualChassis(nbi, deviceName, siteID, nil)
+			if vcErr != nil {
+				return fmt.Errorf("add virtual chassis: %w", vcErr)
+			}
+			pas.NBVirtualChassis = nbVC
+			pas.reconcileExistingVCPositions(nbi, deviceName, siteID, nbVC.ID)
+			deviceStruct.VirtualChassis = nbVC
+			deviceStruct.VCPosition = pas.HAInfo.Local.VCPosition
+			deviceStruct.VCPriority = pas.HAInfo.Local.Priority
 		}
-		pas.NBVirtualChassis = nbVC
-		pas.reconcileExistingVCPositions(nbi, deviceName, siteID, nbVC.ID)
-		deviceStruct.VirtualChassis = nbVC
-		deviceStruct.VCPosition = pas.HAInfo.Local.VCPosition
-		deviceStruct.VCPriority = pas.HAInfo.Local.Priority
 		if pas.HAInfo.Local.State != "" {
 			deviceStruct.SetCustomField(constants.CustomFieldHAStateName, pas.HAInfo.Local.State)
 		}
 	} else if pas.isHAExplicitlyDisabled() {
+		pas.usingManualVC = false
 		deviceOpts.ClearVirtualChassis = true
 	}
 

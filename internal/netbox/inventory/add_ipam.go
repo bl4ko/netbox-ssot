@@ -132,12 +132,11 @@ func (nbi *NetboxInventory) AddIPAddress(
 	newIPAddress.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 
 	objType, objName, ifaceName := nbi.getIndexValuesForIPAddress(newIPAddress)
-	nbi.verifyIPAddressIndexExists(objType, objName, ifaceName)
-
 	indexKey := ipAddressIndexKey(newIPAddress)
 
 	nbi.ipAddressesLock.Lock()
 	defer nbi.ipAddressesLock.Unlock()
+	nbi.ensureIPAddressIndexExistsLocked(objType, objName, ifaceName)
 
 	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; !ok && newIPAddress.VRF == nil {
 		if foundKey, foundIP := findIPAddressAcrossVRFs(

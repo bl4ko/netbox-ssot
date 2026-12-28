@@ -577,9 +577,13 @@ func (nbi *NetboxInventory) findUniqueSSOTDeviceBySerialLocked(serial string) (*
 
 func (nbi *NetboxInventory) rekeyRenamedDeviceIndexes(oldName string, newDevice *objects.Device) {
 	nbi.interfacesLock.Lock()
-	for _, iface := range nbi.interfacesIndexByDeviceIDAndName[newDevice.ID] {
+	devCopy := *newDevice
+	for ifaceName, iface := range nbi.interfacesIndexByDeviceIDAndName[newDevice.ID] {
 		if iface.Device != nil {
-			iface.Device.Name = newDevice.Name
+			updatedIface := *iface
+			updatedIface.Device = &devCopy
+			nbi.interfacesIndexByDeviceIDAndName[newDevice.ID][ifaceName] = &updatedIface
+			nbi.interfacesIndexByID[updatedIface.ID] = &updatedIface
 		}
 	}
 	nbi.interfacesLock.Unlock()
@@ -778,6 +782,25 @@ func (nbi *NetboxInventory) prepareVirtualChassisDetach(
 	newDevice *objects.Device,
 	clearVirtualChassis bool,
 ) (bool, error) {
+	if oldDevice.VirtualChassis != nil {
+		nbi.virtualChassisLock.Lock()
+		vc := nbi.lookupVirtualChassisLocked(oldDevice.VirtualChassis)
+		isManaged := vc != nil && nbi.isSSOTManaged(&vc.NetboxObject)
+		nbi.virtualChassisLock.Unlock()
+		if !isManaged {
+			nbi.Logger.Debugf(
+				ctx,
+				"VirtualChassis %s is not managed by netbox-ssot; preserving membership of device %s",
+				oldDevice.VirtualChassis,
+				oldDevice.Name,
+			)
+			newDevice.VirtualChassis = oldDevice.VirtualChassis
+			newDevice.VCPosition = oldDevice.VCPosition
+			newDevice.VCPriority = oldDevice.VCPriority
+			return false, nil
+		}
+	}
+
 	if !utils.HasPriorityOver(newDevice, oldDevice, nbi.SourcePriority) {
 		return false, nil
 	}
@@ -798,12 +821,9 @@ func (nbi *NetboxInventory) prepareVirtualChassisDetach(
 
 	vc := nbi.lookupVirtualChassisLocked(oldDevice.VirtualChassis)
 	if vc == nil || !nbi.isSSOTManaged(&vc.NetboxObject) {
-		nbi.Logger.Debugf(
-			ctx,
-			"VirtualChassis %s is not managed by netbox-ssot; preserving membership of device %s",
-			oldDevice.VirtualChassis,
-			oldDevice.Name,
-		)
+		newDevice.VirtualChassis = oldDevice.VirtualChassis
+		newDevice.VCPosition = oldDevice.VCPosition
+		newDevice.VCPriority = oldDevice.VCPriority
 		return false, nil
 	}
 
@@ -1359,12 +1379,11 @@ func (nbi *NetboxInventory) AddMACAddress(
 		return nil, fmt.Errorf("get index values for mac address %+v: %s", newMACAddress, err)
 	}
 
-	nbi.verifyMACAddressIndexExists(objType, objName, ifaceName)
-
 	newMACAddress.MAC = strings.ToUpper(newMACAddress.MAC)
 
 	nbi.macAddressesLock.Lock()
 	defer nbi.macAddressesLock.Unlock()
+	nbi.ensureMACAddressIndexExistsLocked(objType, objName, ifaceName)
 	if _, ok := nbi.macAddressesIndex[objType][objName][ifaceName][newMACAddress.MAC]; ok {
 		oldMACAddress := nbi.macAddressesIndex[objType][objName][ifaceName][newMACAddress.MAC]
 		if !nbi.isSSOTManaged(&oldMACAddress.NetboxObject) {

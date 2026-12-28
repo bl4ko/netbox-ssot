@@ -1662,6 +1662,269 @@ func TestPaloAltoHAConfigAbsentVsUnavailable(t *testing.T) {
 	}
 }
 
+func TestPaloAltoTwoSourcesConcurrent(t *testing.T) {
+	haXMLA := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info>
+    <state>active</state><priority>100</priority><group>1</group>
+    <mgmt-ip>10.0.0.1/24</mgmt-ip><ha1-ipaddr>192.168.100.1</ha1-ipaddr>
+  </local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority>
+    <mgmt-ip>10.0.0.2/24</mgmt-ip><platform-model>PA-3220</platform-model>
+    <serial-num>SER-CONC-B</serial-num><build-rel>11.1.0</build-rel>
+    <ha1-ipaddr>192.168.100.2</ha1-ipaddr>
+  </peer-info>
+</group>`
+	haXMLB := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info>
+    <state>passive</state><priority>200</priority><group>1</group>
+    <mgmt-ip>10.0.0.2/24</mgmt-ip><ha1-ipaddr>192.168.100.2</ha1-ipaddr>
+  </local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>active</state><priority>100</priority>
+    <mgmt-ip>10.0.0.1/24</mgmt-ip><platform-model>PA-3220</platform-model>
+    <serial-num>SER-CONC-A</serial-num><build-rel>11.1.0</build-rel>
+    <ha1-ipaddr>192.168.100.1</ha1-ipaddr>
+  </peer-info>
+</group>`
+	haCfgXML := `<enabled>yes</enabled>
+<group><group-id>1</group-id><mode><active-passive/></mode></group>
+<interface>
+  <ha1><port>ha1-a</port><ip-address>192.168.100.1</ip-address><netmask>255.255.255.252</netmask></ha1>
+</interface>`
+
+	fwA := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-conc-a</devicename><serial>SER-CONC-A</serial>`+
+			`<model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+		haXMLA,
+		haCfgXML,
+	)
+	fwB := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-conc-b</devicename><serial>SER-CONC-B</serial>`+
+			`<model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+		haXMLB,
+		haCfgXML,
+	)
+
+	const iterations = 15
+	for iter := 0; iter < iterations; iter++ {
+		fb, srv := newFakeNetboxForHA(t)
+		host, port := parseTestHostPort(t, srv.URL)
+		l, err := logger.New("", logger.ERROR)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nbi := inventory.NewNetboxInventory(
+			context.WithValue(t.Context(), constants.CtxSourceKey, "init"),
+			l,
+			&parser.NetboxConfig{
+				HTTPScheme: "http",
+				Hostname:   host,
+				Port:       port,
+				APIToken:   "token",
+				Timeout:    constants.DefaultAPITimeout,
+			},
+			false,
+		)
+		if err := nbi.Init(); err != nil {
+			t.Fatalf("iter %d: nbi.Init() error = %v", iter, err)
+		}
+
+		makeSrc := func(name string, fw *pango.Firewall) *PaloAltoSource {
+			s := &PaloAltoSource{}
+			s.Logger = l
+			s.Ctx = context.WithValue(t.Context(), constants.CtxSourceKey, name)
+			s.SourceConfig = &parser.SourceConfig{
+				Name:              name,
+				HostSiteRelations: utils.RegexRelations{},
+				SyncHACables:      true,
+			}
+			s.SourceNameTag = &objects.Tag{ID: 2, Name: "pa-src", Slug: "pa-src"}
+			s.SourceTypeTag = &objects.Tag{ID: 3, Name: "paloalto", Slug: "paloalto"}
+			s.SystemInfo = fw.SystemInfo
+			s.Ifaces = map[string]eth.Entry{
+				"ethernet1/1": {Name: "ethernet1/1", StaticIps: []string{"198.51.100.1/24"}},
+			}
+			if err := s.initHAInfo(fw); err != nil {
+				t.Fatalf("iter %d: initHAInfo(%s) error = %v", iter, name, err)
+			}
+			return s
+		}
+
+		srcA := makeSrc("firewall-a", fwA)
+		srcB := makeSrc("firewall-b", fwB)
+
+		var wg sync.WaitGroup
+		errCh := make(chan error, 2)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if err := srcA.Sync(nbi); err != nil {
+				errCh <- fmt.Errorf("srcA: %w", err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if err := srcB.Sync(nbi); err != nil {
+				errCh <- fmt.Errorf("srcB: %w", err)
+			}
+		}()
+		wg.Wait()
+		close(errCh)
+
+		for err := range errCh {
+			t.Fatalf("iter %d: concurrent sync error: %v", iter, err)
+		}
+		if len(fb.store[string(constants.DevicesAPIPath)]) != 2 {
+			t.Fatalf("iter %d: expected 2 devices, got %d", iter, len(fb.store[string(constants.DevicesAPIPath)]))
+		}
+		if len(fb.store[string(constants.VirtualChassisAPIPath)]) != 1 {
+			t.Fatalf("iter %d: expected 1 VC, got %d", iter, len(fb.store[string(constants.VirtualChassisAPIPath)]))
+		}
+		if len(fb.store[string(constants.CablesAPIPath)]) != 1 {
+			t.Fatalf("iter %d: expected 1 HA1 cable, got %d", iter, len(fb.store[string(constants.CablesAPIPath)]))
+		}
+	}
+}
+
+func TestPaloAltoHAManualVirtualChassisPreserved(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		localName  string
+		localSer   string
+		localState string
+		localPrio  string
+		peerSer    string
+		peerState  string
+		peerPrio   string
+		localDevID int
+		peerDevID  int
+	}{
+		{
+			name:       "HA master in manual VC",
+			localName:  "fw-man-a",
+			localSer:   "SER-MAN-1",
+			localState: "active",
+			localPrio:  "100",
+			peerSer:    "SER-MAN-2",
+			peerState:  "passive",
+			peerPrio:   "200",
+			localDevID: 90,
+			peerDevID:  91,
+		},
+		{
+			name:       "HA secondary in manual VC",
+			localName:  "fw-man-b",
+			localSer:   "SER-MAN-2",
+			localState: "passive",
+			localPrio:  "200",
+			peerSer:    "SER-MAN-1",
+			peerState:  "active",
+			peerPrio:   "100",
+			localDevID: 91,
+			peerDevID:  90,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fb, srv := newFakeNetboxForHA(t)
+			ssotTag := map[string]any{"id": 1, "name": constants.SsotTagName, "slug": "netbox-ssot"}
+			srcTag := map[string]any{"id": 2, "name": "pa-src", "slug": "pa-src"}
+			typeTag := map[string]any{"id": 3, "name": "paloalto", "slug": "paloalto"}
+			fb.store[string(constants.VirtualChassisAPIPath)] = map[int]map[string]any{
+				80: {
+					"id":     80,
+					"name":   "PARIS-FIREWALLS",
+					"master": map[string]any{"id": 90, "name": "fw-man-a"},
+					"tags":   []any{},
+				},
+			}
+			fb.store[string(constants.DevicesAPIPath)] = map[int]map[string]any{
+				90: {
+					"id":              90,
+					"name":            "fw-man-a",
+					"site":            map[string]any{"id": 10, "name": constants.DefaultSite},
+					"serial":          "SER-MAN-1",
+					"virtual_chassis": map[string]any{"id": 80, "name": "PARIS-FIREWALLS"},
+					"vc_position":     1,
+					"vc_priority":     100,
+					"tags":            []any{ssotTag, srcTag, typeTag},
+					"custom_fields":   map[string]any{"source": "pa-src", "orphan_last_seen": nil},
+				},
+				91: {
+					"id":              91,
+					"name":            "fw-man-b",
+					"site":            map[string]any{"id": 10, "name": constants.DefaultSite},
+					"serial":          "SER-MAN-2",
+					"virtual_chassis": map[string]any{"id": 80, "name": "PARIS-FIREWALLS"},
+					"vc_position":     2,
+					"vc_priority":     200,
+					"tags":            []any{ssotTag, srcTag, typeTag},
+					"custom_fields":   map[string]any{"source": "pa-src", "orphan_last_seen": nil},
+				},
+			}
+
+			haOpXML := fmt.Sprintf(`<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>%s</state><priority>%s</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>%s</state><priority>%s</priority>
+    <platform-model>PA-440</platform-model><serial-num>%s</serial-num><build-rel>11.1.0</build-rel>
+  </peer-info>
+</group>`, tc.localState, tc.localPrio, tc.peerState, tc.peerPrio, tc.peerSer)
+
+			sysXML := fmt.Sprintf(
+				`<devicename>%s</devicename><serial>%s</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+				tc.localName,
+				tc.localSer,
+			)
+			fw := newFakePaloAltoFirewall(t, sysXML, haOpXML, `not-found`)
+			pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+			pas.SystemInfo = fw.SystemInfo
+			if err := pas.initHAInfo(fw); err != nil {
+				t.Fatalf("initHAInfo() error = %v", err)
+			}
+			fb.patches = make(map[string][]map[string]any)
+			fb.creates = make(map[string]int)
+			if err := pas.Sync(nbi); err != nil {
+				t.Fatalf("Sync() error = %v", err)
+			}
+
+			if fb.creates[string(constants.VirtualChassisAPIPath)] != 0 {
+				t.Errorf("must not create unused SSOT VirtualChassis when manual VC exists, got %d",
+					fb.creates[string(constants.VirtualChassisAPIPath)])
+			}
+			if len(fb.patches["/api/dcim/virtual-chassis/80/"]) != 0 {
+				t.Errorf("manual VC 80 must not be modified, got patches %v",
+					fb.patches["/api/dcim/virtual-chassis/80/"])
+			}
+			for _, devID := range []int{tc.localDevID, tc.peerDevID} {
+				patchPath := fmt.Sprintf("%s%d/", constants.DevicesAPIPath, devID)
+				for _, patch := range fb.patches[patchPath] {
+					for _, forbidden := range []string{"virtual_chassis", "vc_position", "vc_priority"} {
+						if _, has := patch[forbidden]; has {
+							t.Errorf("device %d must not change %s in manual VC, got patch %v", devID, forbidden, patch)
+						}
+					}
+				}
+			}
+			if pas.NBFirewall.VirtualChassis == nil || pas.NBFirewall.VirtualChassis.ID != 80 {
+				t.Errorf("expected local firewall to remain in manual VC 80, got %+v", pas.NBFirewall.VirtualChassis)
+			}
+			if pas.NBPeerFirewall == nil || pas.NBPeerFirewall.VirtualChassis == nil ||
+				pas.NBPeerFirewall.VirtualChassis.ID != 80 {
+				t.Errorf("expected peer firewall to remain in manual VC 80, got %+v", pas.NBPeerFirewall)
+			}
+		})
+	}
+}
+
 func TestFormatIPWithNetmask(t *testing.T) {
 	tests := []struct {
 		name    string

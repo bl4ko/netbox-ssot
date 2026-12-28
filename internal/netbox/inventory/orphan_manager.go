@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"sync"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 	"github.com/bl4ko/netbox-ssot/internal/logger"
@@ -9,6 +10,7 @@ import (
 )
 
 type OrphanManager struct {
+	mu                   sync.Mutex
 	Items                map[constants.APIPath]map[int]objects.OrphanItem
 	OrphanObjectPriority map[int]constants.APIPath
 	Tag                  *objects.Tag
@@ -57,6 +59,8 @@ func NewOrphanManager(logger *logger.Logger) *OrphanManager {
 func (orphanManager *OrphanManager) AddItem(orphanItem objects.OrphanItem) {
 	netboxObject := orphanItem.GetNetboxObject()
 	if netboxObject.HasTagByName(constants.SsotTagName) {
+		orphanManager.mu.Lock()
+		defer orphanManager.mu.Unlock()
 		if orphanManager.Items[orphanItem.GetAPIPath()] == nil {
 			orphanManager.Items[orphanItem.GetAPIPath()] = map[int]objects.OrphanItem{}
 		}
@@ -65,5 +69,7 @@ func (orphanManager *OrphanManager) AddItem(orphanItem objects.OrphanItem) {
 }
 
 func (orphanManager *OrphanManager) RemoveItem(obj objects.OrphanItem) {
+	orphanManager.mu.Lock()
+	defer orphanManager.mu.Unlock()
 	delete(orphanManager.Items[obj.GetAPIPath()], obj.GetID())
 }

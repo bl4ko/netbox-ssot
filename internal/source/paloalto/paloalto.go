@@ -37,6 +37,7 @@ type PaloAltoSource struct {
 	NBFirewall       *objects.Device
 	NBPeerFirewall   *objects.Device
 	NBVirtualChassis *objects.VirtualChassis
+	usingManualVC    bool
 }
 
 func (pas *PaloAltoSource) Init() error {

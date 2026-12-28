@@ -456,6 +456,26 @@ func existingDeviceVCPosition(dev *objects.Device, vcID int) int {
 	return *dev.VCPosition
 }
 
+func (pas *PaloAltoSource) existingManualVirtualChassis(
+	nbi *inventory.NetboxInventory,
+	localDeviceName string,
+	localSiteID int,
+) *objects.VirtualChassis {
+	localDev, peerDev := pas.findExistingHAMembers(nbi, localDeviceName, localSiteID)
+	for _, dev := range []*objects.Device{localDev, peerDev} {
+		if dev == nil || dev.VirtualChassis == nil {
+			continue
+		}
+		if !nbi.IsVirtualChassisSSOTManaged(dev.VirtualChassis.ID) {
+			if vc, ok := nbi.GetVirtualChassisByID(dev.VirtualChassis.ID); ok {
+				return vc
+			}
+			return dev.VirtualChassis
+		}
+	}
+	return nil
+}
+
 func complementaryVCPosition(pos int) int {
 	if pos == vcPositionPrimary {
 		return vcPositionSecondary
@@ -719,23 +739,27 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 		peerCF[constants.CustomFieldSourceIDName] = "ha-peer:" + peerSerial
 	}
 
-	peerDevice, err := nbi.AddDevice(pas.Ctx, &objects.Device{
+	peerDeviceStruct := &objects.Device{
 		NetboxObject: objects.NetboxObject{
 			Tags:         pas.GetSourceTags(),
 			CustomFields: peerCF,
 		},
-		Name:           peerName,
-		Site:           peerSite,
-		DeviceRole:     peerRole,
-		Status:         &objects.DeviceStatusActive,
-		DeviceType:     peerDeviceType,
-		Tenant:         peerTenant,
-		Platform:       peerPlatform,
-		SerialNumber:   peerSerial,
-		VirtualChassis: pas.NBVirtualChassis,
-		VCPosition:     peer.VCPosition,
-		VCPriority:     peer.Priority,
-	}, inventory.DeviceSyncOptions{
+		Name:         peerName,
+		Site:         peerSite,
+		DeviceRole:   peerRole,
+		Status:       &objects.DeviceStatusActive,
+		DeviceType:   peerDeviceType,
+		Tenant:       peerTenant,
+		Platform:     peerPlatform,
+		SerialNumber: peerSerial,
+	}
+	if !pas.usingManualVC {
+		peerDeviceStruct.VirtualChassis = pas.NBVirtualChassis
+		peerDeviceStruct.VCPosition = peer.VCPosition
+		peerDeviceStruct.VCPriority = peer.Priority
+	}
+
+	peerDevice, err := nbi.AddDevice(pas.Ctx, peerDeviceStruct, inventory.DeviceSyncOptions{
 		MatchBySerial:        !pas.SourceConfig.IgnoreSerialNumbers && peerSerial != "",
 		PreserveExistingName: peer.Hostname == "",
 	})
@@ -800,17 +824,19 @@ func (pas *PaloAltoSource) updateExistingPeerDevice(
 			Tags:         pas.GetSourceTags(),
 			CustomFields: peerCF,
 		},
-		Name:           existing.Name,
-		Site:           existing.Site,
-		DeviceRole:     existing.DeviceRole,
-		Status:         existing.Status,
-		DeviceType:     existing.DeviceType,
-		Tenant:         existing.Tenant,
-		Platform:       existing.Platform,
-		SerialNumber:   existing.SerialNumber,
-		VirtualChassis: pas.NBVirtualChassis,
-		VCPosition:     peer.VCPosition,
-		VCPriority:     peer.Priority,
+		Name:         existing.Name,
+		Site:         existing.Site,
+		DeviceRole:   existing.DeviceRole,
+		Status:       existing.Status,
+		DeviceType:   existing.DeviceType,
+		Tenant:       existing.Tenant,
+		Platform:     existing.Platform,
+		SerialNumber: existing.SerialNumber,
+	}
+	if !pas.usingManualVC {
+		deviceStruct.VirtualChassis = pas.NBVirtualChassis
+		deviceStruct.VCPosition = peer.VCPosition
+		deviceStruct.VCPriority = peer.Priority
 	}
 	updated, err := nbi.AddDevice(pas.Ctx, deviceStruct)
 	if err != nil {
@@ -820,6 +846,9 @@ func (pas *PaloAltoSource) updateExistingPeerDevice(
 }
 
 func (pas *PaloAltoSource) syncVirtualChassisMaster(nbi *inventory.NetboxInventory) error {
+	if pas.usingManualVC {
+		return nil
+	}
 	master := pas.resolveVCMaster()
 	if master == nil {
 		return nil
