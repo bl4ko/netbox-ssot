@@ -129,11 +129,23 @@ type HAInfo struct {
 func (pas *PaloAltoSource) initHAInfo(c *pango.Firewall) error {
 	haXMLResponse, err := c.Op("<show><high-availability><all/></high-availability></show>", "", nil, nil)
 	if err != nil {
-		return fmt.Errorf("init ha info: %w", err)
+		pas.Logger.Warningf(
+			pas.Ctx,
+			"failed to query paloalto HA state (preserving existing Virtual Chassis membership): %s",
+			err,
+		)
+		pas.HAInfo = nil
+		return nil
 	}
 	var resp HAAllResponse
 	if err := xml.Unmarshal(haXMLResponse, &resp); err != nil {
-		return fmt.Errorf("unmarshal ha info: %w", err)
+		pas.Logger.Warningf(
+			pas.Ctx,
+			"failed to unmarshal paloalto HA state (preserving existing Virtual Chassis membership): %s",
+			err,
+		)
+		pas.HAInfo = nil
+		return nil
 	}
 	switch strings.ToLower(strings.TrimSpace(resp.Result.Enabled)) {
 	case "yes":
@@ -338,17 +350,6 @@ func assignVCPositions(info *HAInfo) {
 	primary := vcPositionPrimary
 	secondary := vcPositionSecondary
 
-	if info.Local.Priority != nil && info.Peer.Priority != nil && *info.Local.Priority != *info.Peer.Priority {
-		if *info.Local.Priority < *info.Peer.Priority {
-			info.Local.VCPosition = &primary
-			info.Peer.VCPosition = &secondary
-		} else {
-			info.Local.VCPosition = &secondary
-			info.Peer.VCPosition = &primary
-		}
-		return
-	}
-
 	if info.Local.Serial != "" && info.Peer.Serial != "" && !strings.EqualFold(info.Local.Serial, info.Peer.Serial) {
 		if strings.ToLower(info.Local.Serial) < strings.ToLower(info.Peer.Serial) {
 			info.Local.VCPosition = &primary
@@ -367,6 +368,79 @@ func assignVCPositions(info *HAInfo) {
 	}
 	info.Local.VCPosition = &primary
 	info.Peer.VCPosition = &secondary
+}
+
+func (pas *PaloAltoSource) reconcileExistingVCPositions(
+	nbi *inventory.NetboxInventory,
+	localDeviceName string,
+	localSiteID int,
+	vcID int,
+) {
+	if !pas.isHAEnabled() || vcID == 0 {
+		return
+	}
+	localExisting, peerExisting := pas.findExistingHAMembers(nbi, localDeviceName, localSiteID)
+	localPos := existingDeviceVCPosition(localExisting, vcID)
+	peerPos := existingDeviceVCPosition(peerExisting, vcID)
+
+	switch {
+	case localPos > 0 && peerPos > 0 && localPos != peerPos:
+		pas.HAInfo.Local.VCPosition = &localPos
+		pas.HAInfo.Peer.VCPosition = &peerPos
+	case localPos > 0:
+		pas.HAInfo.Local.VCPosition = &localPos
+		if pas.HAInfo.Peer.VCPosition == nil || *pas.HAInfo.Peer.VCPosition == localPos {
+			other := complementaryVCPosition(localPos)
+			pas.HAInfo.Peer.VCPosition = &other
+		}
+	case peerPos > 0:
+		pas.HAInfo.Peer.VCPosition = &peerPos
+		if pas.HAInfo.Local.VCPosition == nil || *pas.HAInfo.Local.VCPosition == peerPos {
+			other := complementaryVCPosition(peerPos)
+			pas.HAInfo.Local.VCPosition = &other
+		}
+	}
+}
+
+func (pas *PaloAltoSource) findExistingHAMembers(
+	nbi *inventory.NetboxInventory,
+	localDeviceName string,
+	localSiteID int,
+) (*objects.Device, *objects.Device) {
+	var localExisting *objects.Device
+	if dev, ok := nbi.GetDevice(localDeviceName, localSiteID); ok {
+		localExisting = dev
+	} else if !pas.SourceConfig.IgnoreSerialNumbers && pas.HAInfo.Local.Serial != "" {
+		if dev, ok, ambiguous := nbi.GetUniqueDeviceBySerial(pas.HAInfo.Local.Serial); ok && !ambiguous {
+			localExisting = dev
+		}
+	}
+	var peerExisting *objects.Device
+	if !pas.SourceConfig.IgnoreSerialNumbers && pas.HAInfo.Peer.Serial != "" {
+		if dev, ok, ambiguous := nbi.GetUniqueDeviceBySerial(pas.HAInfo.Peer.Serial); ok && !ambiguous {
+			if localExisting == nil || dev.ID != localExisting.ID {
+				peerExisting = dev
+			}
+		}
+	}
+	return localExisting, peerExisting
+}
+
+func existingDeviceVCPosition(dev *objects.Device, vcID int) int {
+	if dev == nil || dev.VirtualChassis == nil || dev.VirtualChassis.ID != vcID {
+		return 0
+	}
+	if dev.VCPosition == nil || *dev.VCPosition <= 0 {
+		return 0
+	}
+	return *dev.VCPosition
+}
+
+func complementaryVCPosition(pos int) int {
+	if pos == vcPositionPrimary {
+		return vcPositionSecondary
+	}
+	return vcPositionPrimary
 }
 
 func (pas *PaloAltoSource) isHAEnabled() bool {
@@ -394,9 +468,6 @@ func (pas *PaloAltoSource) virtualChassisName(
 	localDeviceName string,
 	localSiteID int,
 ) string {
-	if pas.HAInfo.Description != "" {
-		return pas.HAInfo.Description
-	}
 	localSerial := strings.TrimSpace(pas.HAInfo.Local.Serial)
 	peerSerial := strings.TrimSpace(pas.HAInfo.Peer.Serial)
 	if localSerial != "" && peerSerial != "" {
@@ -408,6 +479,9 @@ func (pas *PaloAltoSource) virtualChassisName(
 	}
 	if existing := pas.existingLocalVirtualChassis(nbi, localDeviceName, localSiteID); existing != nil {
 		return existing.Name
+	}
+	if localSerial != "" {
+		return fmt.Sprintf("ha-group-%d-%s", pas.HAInfo.GroupID, localSerial)
 	}
 	return fmt.Sprintf("%s-ha-group-%d", localDeviceName, pas.HAInfo.GroupID)
 }
@@ -487,13 +561,24 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 	}
 	peer := pas.HAInfo.Peer
 
-	if existing, ok := nbi.GetDeviceBySerial(peer.Serial); ok && existing.ID != pas.NBFirewall.ID {
-		updated, err := pas.updateExistingPeerDevice(nbi, existing)
-		if err != nil {
-			return err
+	if !pas.SourceConfig.IgnoreSerialNumbers && peer.Serial != "" {
+		existing, ok, ambiguous := nbi.GetUniqueDeviceBySerial(peer.Serial)
+		if ambiguous {
+			pas.Logger.Warningf(
+				pas.Ctx,
+				"multiple NetBox devices share HA peer serial %s; skipping peer device update",
+				peer.Serial,
+			)
+			return nil
 		}
-		pas.NBPeerFirewall = updated
-		return pas.syncHAPeerManagementInterface(nbi, updated, peer.MgmtIP)
+		if ok && existing.ID != pas.NBFirewall.ID {
+			updated, err := pas.updateExistingPeerDevice(nbi, existing)
+			if err != nil {
+				return err
+			}
+			pas.NBPeerFirewall = updated
+			return pas.syncHAPeerManagementInterface(nbi, updated, peer.MgmtIP)
+		}
 	}
 
 	peerName := peer.Hostname
@@ -570,6 +655,9 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 	if peer.State != "" {
 		peerCF[constants.CustomFieldHAStateName] = peer.State
 	}
+	if peer.Hostname == "" && peerSerial != "" {
+		peerCF[constants.CustomFieldSourceIDName] = "ha-peer:" + peerSerial
+	}
 
 	peerDevice, err := nbi.AddDevice(pas.Ctx, &objects.Device{
 		NetboxObject: objects.NetboxObject{
@@ -587,6 +675,9 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 		VirtualChassis: pas.NBVirtualChassis,
 		VCPosition:     peer.VCPosition,
 		VCPriority:     peer.Priority,
+	}, inventory.DeviceSyncOptions{
+		MatchBySerial:        !pas.SourceConfig.IgnoreSerialNumbers && peerSerial != "",
+		PreserveExistingName: peer.Hostname == "",
 	})
 	if err != nil {
 		return fmt.Errorf("add HA peer device %s: %w", peerName, err)
@@ -708,6 +799,9 @@ func (pas *PaloAltoSource) syncHALinks(nbi *inventory.NetboxInventory) error {
 		peerIface, err := pas.ensureHAInterface(nbi, pas.NBPeerFirewall, link.Port, link.Label, link.PeerIP, link.Netmask)
 		if err != nil {
 			return err
+		}
+		if !pas.SourceConfig.SyncHACables {
+			continue
 		}
 		_, err = nbi.AddCable(pas.Ctx, &objects.Cable{
 			NetboxObject: objects.NetboxObject{

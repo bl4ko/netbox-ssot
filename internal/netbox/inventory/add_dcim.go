@@ -377,8 +377,12 @@ func (nbi *NetboxInventory) AddPlatform(
 }
 
 type DeviceSyncOptions struct {
-	ClearVirtualChassis bool
+	ClearVirtualChassis  bool
+	MatchBySerial        bool
+	PreserveExistingName bool
 }
+
+const syntheticPeerSourceIDPrefix = "ha-peer:"
 
 func (nbi *NetboxInventory) AddDevice(
 	ctx context.Context,
@@ -386,9 +390,17 @@ func (nbi *NetboxInventory) AddDevice(
 	opts ...DeviceSyncOptions,
 ) (*objects.Device, error) {
 	clearVirtualChassis := false
+	matchBySerial := false
+	preserveExistingName := false
 	for _, opt := range opts {
 		if opt.ClearVirtualChassis {
 			clearVirtualChassis = true
+		}
+		if opt.MatchBySerial {
+			matchBySerial = true
+		}
+		if opt.PreserveExistingName {
+			preserveExistingName = true
 		}
 	}
 	newDevice.AddTag(nbi.SsotTag)
@@ -397,14 +409,40 @@ func (nbi *NetboxInventory) AddDevice(
 	}
 	nbi.applyDeviceFieldLengthLimitations(newDevice)
 	newDevice.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
-	nbi.devicesLock.Lock()
-	defer nbi.devicesLock.Unlock()
 	if newDevice.Site == nil {
 		return nil, fmt.Errorf("device %s is not assigned to a site, but it should be", newDevice)
 	}
-	if _, ok := nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID]; ok {
-		oldDevice := nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID]
+
+	var renamedFrom string
+	var resultDevice *objects.Device
+
+	nbi.devicesLock.Lock()
+	oldDevice, exists := nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID]
+	matchedBySerial := false
+	if !exists && matchBySerial && newDevice.SerialNumber != "" {
+		if matched, ambiguous := nbi.findUniqueSSOTDeviceBySerialLocked(newDevice.SerialNumber); ambiguous {
+			nbi.Logger.Warningf(
+				ctx,
+				"Multiple devices share serial %s in NetBox; skipping serial-based adoption for %s",
+				newDevice.SerialNumber,
+				newDevice.Name,
+			)
+		} else if matched != nil {
+			oldDevice = matched
+			exists = true
+			matchedBySerial = true
+			if preserveExistingName {
+				newDevice.Name = oldDevice.Name
+				if oldDevice.Site != nil {
+					newDevice.Site = oldDevice.Site
+				}
+			}
+		}
+	}
+
+	if exists {
 		if !nbi.isSSOTManaged(&oldDevice.NetboxObject) {
+			nbi.devicesLock.Unlock()
 			return oldDevice, nil
 		}
 		nbi.OrphanManager.RemoveItem(oldDevice)
@@ -418,6 +456,7 @@ func (nbi *NetboxInventory) AddDevice(
 
 		shouldClearVC, err := nbi.prepareVirtualChassisDetach(ctx, oldDevice, newDevice, clearVirtualChassis)
 		if err != nil {
+			nbi.devicesLock.Unlock()
 			return nil, err
 		}
 		if shouldClearVC && oldDevice.GetCustomField(constants.CustomFieldHAStateName) != nil {
@@ -432,7 +471,14 @@ func (nbi *NetboxInventory) AddDevice(
 			nbi.StaleTagRemovalSourceTags,
 		)
 		if err != nil {
+			nbi.devicesLock.Unlock()
 			return nil, err
+		}
+		if matchedBySerial && !preserveExistingName && oldDevice.Name != newDevice.Name {
+			if srcID, ok := oldDevice.GetCustomField(constants.CustomFieldSourceIDName).(string); ok &&
+				strings.HasPrefix(srcID, syntheticPeerSourceIDPrefix) {
+				diffMap["name"] = newDevice.Name
+			}
 		}
 		if shouldClearVC {
 			if oldDevice.VirtualChassis != nil {
@@ -458,29 +504,115 @@ func (nbi *NetboxInventory) AddDevice(
 				diffMap,
 			)
 			if err != nil {
+				nbi.devicesLock.Unlock()
 				return nil, err
 			}
 			if nbi.DryRun {
 				patchedDevice = mergeDryRunDevice(oldDevice, newDevice, shouldClearVC)
 			}
-			nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID] = patchedDevice
+			targetName := newDevice.Name
+			if patchedDevice.Name != "" {
+				targetName = patchedDevice.Name
+			}
+			targetSiteID := newDevice.Site.ID
+			if patchedDevice.Site != nil {
+				targetSiteID = patchedDevice.Site.ID
+			}
+			if oldDevice.Site != nil && (oldDevice.Name != targetName || oldDevice.Site.ID != targetSiteID) {
+				delete(nbi.devicesIndexByNameAndSiteID[oldDevice.Name], oldDevice.Site.ID)
+				if len(nbi.devicesIndexByNameAndSiteID[oldDevice.Name]) == 0 {
+					delete(nbi.devicesIndexByNameAndSiteID, oldDevice.Name)
+				}
+			}
+			if oldDevice.Name != targetName {
+				renamedFrom = oldDevice.Name
+			}
+			if nbi.devicesIndexByNameAndSiteID[targetName] == nil {
+				nbi.devicesIndexByNameAndSiteID[targetName] = make(map[int]*objects.Device)
+			}
+			nbi.devicesIndexByNameAndSiteID[targetName][targetSiteID] = patchedDevice
 			nbi.devicesIndexByID[patchedDevice.ID] = patchedDevice
+			resultDevice = patchedDevice
 		} else {
 			nbi.Logger.Debugf(ctx, "Device %s already exists in Netbox and is up to date...", newDevice.Name)
+			resultDevice = oldDevice
 		}
 	} else {
 		nbi.Logger.Debugf(ctx, "Device %s does not exist in Netbox. Creating it...", newDevice.Name)
-		newDevice, err := service.Create(ctx, nbi.NetboxAPI, newDevice)
+		createdDevice, err := service.Create(ctx, nbi.NetboxAPI, newDevice)
 		if err != nil {
+			nbi.devicesLock.Unlock()
 			return nil, err
 		}
-		if nbi.devicesIndexByNameAndSiteID[newDevice.Name] == nil {
-			nbi.devicesIndexByNameAndSiteID[newDevice.Name] = make(map[int]*objects.Device)
+		if nbi.devicesIndexByNameAndSiteID[createdDevice.Name] == nil {
+			nbi.devicesIndexByNameAndSiteID[createdDevice.Name] = make(map[int]*objects.Device)
 		}
-		nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID] = newDevice
-		nbi.devicesIndexByID[newDevice.ID] = newDevice
+		nbi.devicesIndexByNameAndSiteID[createdDevice.Name][createdDevice.Site.ID] = createdDevice
+		nbi.devicesIndexByID[createdDevice.ID] = createdDevice
+		resultDevice = createdDevice
 	}
-	return nbi.devicesIndexByNameAndSiteID[newDevice.Name][newDevice.Site.ID], nil
+	nbi.devicesLock.Unlock()
+
+	if renamedFrom != "" && resultDevice != nil {
+		nbi.rekeyRenamedDeviceIndexes(renamedFrom, resultDevice)
+	}
+	return resultDevice, nil
+}
+
+func (nbi *NetboxInventory) findUniqueSSOTDeviceBySerialLocked(serial string) (*objects.Device, bool) {
+	var matched *objects.Device
+	for _, dev := range nbi.devicesIndexByID {
+		if strings.EqualFold(dev.SerialNumber, serial) {
+			if matched != nil {
+				return nil, true
+			}
+			matched = dev
+		}
+	}
+	if matched == nil || !nbi.isSSOTManaged(&matched.NetboxObject) {
+		return nil, false
+	}
+	return matched, false
+}
+
+func (nbi *NetboxInventory) rekeyRenamedDeviceIndexes(oldName string, newDevice *objects.Device) {
+	nbi.interfacesLock.Lock()
+	for _, iface := range nbi.interfacesIndexByDeviceIDAndName[newDevice.ID] {
+		if iface.Device != nil {
+			iface.Device.Name = newDevice.Name
+		}
+	}
+	nbi.interfacesLock.Unlock()
+
+	nbi.ipAddressesLock.Lock()
+	for _, parentMap := range nbi.ipAddressesIndex[constants.ContentTypeDcimDevice] {
+		if oldIPs, ok := parentMap[oldName]; ok {
+			if parentMap[newDevice.Name] == nil {
+				parentMap[newDevice.Name] = oldIPs
+			} else {
+				for k, v := range oldIPs {
+					parentMap[newDevice.Name][k] = v
+				}
+			}
+			delete(parentMap, oldName)
+		}
+	}
+	nbi.ipAddressesLock.Unlock()
+
+	nbi.macAddressesLock.Lock()
+	for _, parentMap := range nbi.macAddressesIndex[constants.ContentTypeDcimDevice] {
+		if oldMACs, ok := parentMap[oldName]; ok {
+			if parentMap[newDevice.Name] == nil {
+				parentMap[newDevice.Name] = oldMACs
+			} else {
+				for k, v := range oldMACs {
+					parentMap[newDevice.Name][k] = v
+				}
+			}
+			delete(parentMap, oldName)
+		}
+	}
+	nbi.macAddressesLock.Unlock()
 }
 
 func mergeDryRunDevice(

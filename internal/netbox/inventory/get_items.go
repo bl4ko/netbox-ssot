@@ -207,17 +207,29 @@ func (nbi *NetboxInventory) GetDeviceByID(deviceID int) *objects.Device {
 }
 
 func (nbi *NetboxInventory) GetDeviceBySerial(serial string) (*objects.Device, bool) {
+	dev, ok, _ := nbi.GetUniqueDeviceBySerial(serial)
+	return dev, ok
+}
+
+func (nbi *NetboxInventory) GetUniqueDeviceBySerial(serial string) (*objects.Device, bool, bool) {
 	if serial == "" {
-		return nil, false
+		return nil, false, false
 	}
 	nbi.devicesLock.Lock()
 	defer nbi.devicesLock.Unlock()
+	var matched *objects.Device
 	for _, dev := range nbi.devicesIndexByID {
 		if strings.EqualFold(dev.SerialNumber, serial) {
-			return dev, true
+			if matched != nil {
+				return nil, false, true
+			}
+			matched = dev
 		}
 	}
-	return nil, false
+	if matched == nil {
+		return nil, false, false
+	}
+	return matched, true, false
 }
 
 func (nbi *NetboxInventory) GetVirtualChassis(name string) (*objects.VirtualChassis, bool) {

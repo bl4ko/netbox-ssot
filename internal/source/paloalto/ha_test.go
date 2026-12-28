@@ -53,6 +53,10 @@ func newFakePaloAltoFirewall(
 			case strings.Contains(cmd, "<system><info"):
 				_, _ = fmt.Fprintf(w, `<response status="success"><result><system>%s</system></result></response>`, sysInfoXML)
 			case strings.Contains(cmd, "<high-availability>"):
+				if haOpXML == "error" {
+					_, _ = io.WriteString(w, `<response status="error" code="15"><msg><line>Operation denied</line></msg></response>`)
+					return
+				}
 				_, _ = fmt.Fprintf(w, `<response status="success"><result>%s</result></response>`, haOpXML)
 			default:
 				_, _ = io.WriteString(w, `<response status="success"><result/></response>`)
@@ -140,6 +144,11 @@ func newFakeNetboxForHA(t *testing.T) (*fakeNetboxForHA, *httptest.Server) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Errorf("decode POST %s: %v", r.URL.Path, err)
 				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if errMsg := fb.validateDeviceVCPosition(r.URL.Path, 0, body); errMsg != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, errMsg)
 				return
 			}
 			fb.nextID++
@@ -244,23 +253,63 @@ func (fb *fakeNetboxForHA) validateDevicePatch(path string, body map[string]any)
 	if !strings.HasPrefix(path, string(constants.DevicesAPIPath)) {
 		return ""
 	}
-	vcVal, hasVC := body["virtual_chassis"]
-	if !hasVC {
-		return ""
-	}
 	idStr := strings.Trim(strings.TrimPrefix(path, string(constants.DevicesAPIPath)), "/")
 	devID, err := strconv.Atoi(idStr)
 	if err != nil {
 		return ""
 	}
-	newVCID := extractFakeRefID(vcVal)
-	for vcID, vc := range fb.store[string(constants.VirtualChassisAPIPath)] {
-		if extractFakeRefID(vc["master"]) == devID && newVCID != vcID {
-			return `{"virtual_chassis":["Device cannot be removed from virtual chassis ` +
-				`because it is currently designated as its master."]}`
+	if vcVal, hasVC := body["virtual_chassis"]; hasVC {
+		newVCID := extractFakeRefID(vcVal)
+		for vcID, vc := range fb.store[string(constants.VirtualChassisAPIPath)] {
+			if extractFakeRefID(vc["master"]) == devID && newVCID != vcID {
+				return `{"virtual_chassis":["Device cannot be removed from virtual chassis ` +
+					`because it is currently designated as its master."]}`
+			}
+		}
+	}
+	return fb.validateDeviceVCPosition(string(constants.DevicesAPIPath), devID, body)
+}
+
+func (fb *fakeNetboxForHA) validateDeviceVCPosition(path string, selfID int, body map[string]any) string {
+	if path != string(constants.DevicesAPIPath) {
+		return ""
+	}
+	var vcID, vcPos int
+	if selfID != 0 {
+		if existing := fb.store[string(constants.DevicesAPIPath)][selfID]; existing != nil {
+			vcID = extractFakeRefID(existing["virtual_chassis"])
+			vcPos = extractFakeInt(existing["vc_position"])
+		}
+	}
+	if vcVal, hasVC := body["virtual_chassis"]; hasVC {
+		vcID = extractFakeRefID(vcVal)
+	}
+	if posVal, hasPos := body["vc_position"]; hasPos {
+		vcPos = extractFakeInt(posVal)
+	}
+	if vcID == 0 || vcPos == 0 {
+		return ""
+	}
+	for otherID, other := range fb.store[string(constants.DevicesAPIPath)] {
+		if otherID == selfID {
+			continue
+		}
+		if extractFakeRefID(other["virtual_chassis"]) == vcID && extractFakeInt(other["vc_position"]) == vcPos {
+			return `{"non_field_errors":["Device with this Virtual chassis and VC position already exists."]}`
 		}
 	}
 	return ""
+}
+
+func extractFakeInt(raw any) int {
+	switch v := raw.(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	default:
+		return 0
+	}
 }
 
 func extractFakeRefID(raw any) int {
@@ -414,6 +463,7 @@ func TestPaloAltoActivePassiveHAEndToEndAndIdempotent(t *testing.T) {
 	)
 	fb, srv := newFakeNetboxForHA(t)
 	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SourceConfig.SyncHACables = true
 	pas.SystemInfo = fw.SystemInfo
 	if err := pas.initHAInfo(fw); err != nil {
 		t.Fatalf("initHAInfo() error = %v", err)
@@ -426,9 +476,12 @@ func TestPaloAltoActivePassiveHAEndToEndAndIdempotent(t *testing.T) {
 		t.Fatalf("Sync() pass 1 error = %v", err)
 	}
 
-	vc, ok := nbi.GetVirtualChassis("dc1-fw-ha")
+	vc, ok := nbi.GetVirtualChassis("ha-group-1-SER-001-SER-002")
 	if !ok {
-		t.Fatal("expected VirtualChassis dc1-fw-ha to be created")
+		t.Fatal("expected VirtualChassis ha-group-1-SER-001-SER-002 to be created")
+	}
+	if vc.Description != "dc1-fw-ha" {
+		t.Errorf("VC description = %q, want %q", vc.Description, "dc1-fw-ha")
 	}
 	if vc.Master == nil || vc.Master.ID != pas.NBFirewall.ID {
 		t.Fatalf("expected VC master to be local active firewall %d, got %+v", pas.NBFirewall.ID, vc.Master)
@@ -462,6 +515,7 @@ func TestPaloAltoActivePassiveHAEndToEndAndIdempotent(t *testing.T) {
 	}
 
 	pas2, nbi2 := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas2.SourceConfig.SyncHACables = true
 	pas2.SystemInfo = fw.SystemInfo
 	pas2.HAInfo = pas.HAInfo
 	pas2.Ifaces = pas.Ifaces
@@ -586,6 +640,7 @@ func TestPaloAltoActiveActiveHAWithHA3Link(t *testing.T) {
 	)
 	fb, srv := newFakeNetboxForHA(t)
 	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SourceConfig.SyncHACables = true
 	pas.SystemInfo = fw.SystemInfo
 	if err := pas.initHAInfo(fw); err != nil {
 		t.Fatalf("initHAInfo() error = %v", err)
@@ -938,6 +993,379 @@ func TestPaloAltoManualVirtualChassisNotModifiedOnStandalone(t *testing.T) {
 	}
 	if pas.NBFirewall.VirtualChassis == nil || pas.NBFirewall.VirtualChassis.ID != 80 {
 		t.Errorf("expected device to stay in manual VC 80, got %+v", pas.NBFirewall.VirtualChassis)
+	}
+}
+
+func TestPaloAltoTwoSourcesNoDuplicateAndRenamesSyntheticPeer(t *testing.T) {
+	haXMLA := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>active</state><priority>100</priority><group>1</group><mgmt-ip>10.0.0.1/24</mgmt-ip></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority>
+    <mgmt-ip>10.0.0.2/24</mgmt-ip><platform-model>PA-3220</platform-model>
+    <serial-num>SER-B</serial-num><build-rel>11.1.0</build-rel>
+  </peer-info>
+</group>`
+	haXMLB := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>passive</state><priority>200</priority><group>1</group><mgmt-ip>10.0.0.2/24</mgmt-ip></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>active</state><priority>100</priority>
+    <mgmt-ip>10.0.0.1/24</mgmt-ip><platform-model>PA-3220</platform-model>
+    <serial-num>SER-A</serial-num><build-rel>11.1.0</build-rel>
+  </peer-info>
+</group>`
+	haCfgXML := `<enabled>yes</enabled>
+<group><group-id>1</group-id><mode><active-passive/></mode></group>
+<interface><ha1><port>ha1-a</port></ha1></interface>`
+
+	fwA := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-a</devicename><serial>SER-A</serial><model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+		haXMLA,
+		haCfgXML,
+	)
+	fwB := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-b</devicename><serial>SER-B</serial><model>PA-3220</model><sw-version>11.1.0</sw-version>`,
+		haXMLB,
+		haCfgXML,
+	)
+	fb, srv := newFakeNetboxForHA(t)
+
+	host, port := parseTestHostPort(t, srv.URL)
+	l, err := logger.New("", logger.ERROR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nbi := inventory.NewNetboxInventory(
+		context.WithValue(t.Context(), constants.CtxSourceKey, "init"),
+		l,
+		&parser.NetboxConfig{
+			HTTPScheme:     "http",
+			Hostname:       host,
+			Port:           port,
+			APIToken:       "token",
+			Timeout:        constants.DefaultAPITimeout,
+			SourcePriority: []string{"src-a", "src-b"},
+		},
+		false,
+	)
+	if err := nbi.Init(); err != nil {
+		t.Fatalf("nbi.Init() error = %v", err)
+	}
+
+	makeSource := func(name string, fw *pango.Firewall) *PaloAltoSource {
+		s := &PaloAltoSource{}
+		s.Logger = l
+		s.Ctx = context.WithValue(t.Context(), constants.CtxSourceKey, name)
+		s.SourceConfig = &parser.SourceConfig{
+			Name:              name,
+			HostSiteRelations: utils.RegexRelations{},
+			SyncHACables:      true,
+		}
+		s.SourceNameTag = &objects.Tag{ID: 2, Name: "pa-src", Slug: "pa-src"}
+		s.SourceTypeTag = &objects.Tag{ID: 3, Name: "paloalto", Slug: "paloalto"}
+		s.SystemInfo = fw.SystemInfo
+		if err := s.initHAInfo(fw); err != nil {
+			t.Fatalf("initHAInfo(%s) error = %v", name, err)
+		}
+		return s
+	}
+
+	srcA := makeSource("src-a", fwA)
+	if err := srcA.Sync(nbi); err != nil {
+		t.Fatalf("srcA.Sync() error = %v", err)
+	}
+	syntheticPeerID := srcA.NBPeerFirewall.ID
+
+	srcB := makeSource("src-b", fwB)
+	if err := srcB.Sync(nbi); err != nil {
+		t.Fatalf("srcB.Sync() error = %v", err)
+	}
+
+	if len(fb.store[string(constants.DevicesAPIPath)]) != 2 {
+		t.Fatalf("expected exactly 2 devices, got %d: %v",
+			len(fb.store[string(constants.DevicesAPIPath)]), fb.store[string(constants.DevicesAPIPath)])
+	}
+	if srcB.NBFirewall.ID != syntheticPeerID {
+		t.Errorf("expected fw-b to reuse synthetic peer ID %d, got %d", syntheticPeerID, srcB.NBFirewall.ID)
+	}
+	if srcB.NBFirewall.Name != "fw-b" {
+		t.Errorf("expected synthetic peer to be renamed to fw-b, got %q", srcB.NBFirewall.Name)
+	}
+	if _, ok := nbi.GetInterface("ha1-a", srcB.NBFirewall.ID); !ok {
+		t.Error("expected ha1-a interface preserved on renamed fw-b")
+	}
+	if ip := nbi.GetIPAddressByAddress("10.0.0.2"); ip == nil {
+		t.Error("expected management IP 10.0.0.2 preserved on renamed fw-b")
+	}
+	if len(fb.store[string(constants.CablesAPIPath)]) != 1 {
+		t.Errorf("expected 1 HA1 cable preserved without duplicates, got %d", len(fb.store[string(constants.CablesAPIPath)]))
+	}
+}
+
+func TestPaloAltoPriorityInversionPreservesVCPositions(t *testing.T) {
+	haInitial := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>active</state><priority>100</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority><serial-num>SER-B</serial-num>
+  </peer-info>
+</group>`
+	fw1 := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-a</devicename><serial>SER-A</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haInitial,
+		`not-found`,
+	)
+	_, srv := newFakeNetboxForHA(t)
+	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SystemInfo = fw1.SystemInfo
+	if err := pas.initHAInfo(fw1); err != nil {
+		t.Fatalf("initHAInfo(initial) error = %v", err)
+	}
+	if err := pas.Sync(nbi); err != nil {
+		t.Fatalf("Sync(initial) error = %v", err)
+	}
+	origLocalPos := *pas.NBFirewall.VCPosition
+	origPeerPos := *pas.NBPeerFirewall.VCPosition
+
+	haInverted := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>passive</state><priority>200</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>active</state><priority>100</priority><serial-num>SER-B</serial-num>
+  </peer-info>
+</group>`
+	fw2 := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-a</devicename><serial>SER-A</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haInverted,
+		`not-found`,
+	)
+	pas2, nbi2 := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas2.SystemInfo = fw2.SystemInfo
+	if err := pas2.initHAInfo(fw2); err != nil {
+		t.Fatalf("initHAInfo(inverted) error = %v", err)
+	}
+	if err := pas2.Sync(nbi2); err != nil {
+		t.Fatalf("Sync(inverted) failed (possible vc_position collision): %v", err)
+	}
+	if *pas2.NBFirewall.VCPosition != origLocalPos || *pas2.NBPeerFirewall.VCPosition != origPeerPos {
+		t.Errorf("vc_positions changed on priority inversion: got (%d,%d), want (%d,%d)",
+			*pas2.NBFirewall.VCPosition, *pas2.NBPeerFirewall.VCPosition, origLocalPos, origPeerPos)
+	}
+	if *pas2.NBFirewall.VCPriority != 200 || *pas2.NBPeerFirewall.VCPriority != 100 {
+		t.Errorf("vc_priorities not updated: got (%d,%d), want (200,100)",
+			*pas2.NBFirewall.VCPriority, *pas2.NBPeerFirewall.VCPriority)
+	}
+	if pas2.NBVirtualChassis.Master == nil || pas2.NBVirtualChassis.Master.ID != pas2.NBPeerFirewall.ID {
+		t.Errorf("expected VC master to follow active peer %d, got %+v",
+			pas2.NBPeerFirewall.ID, pas2.NBVirtualChassis.Master)
+	}
+}
+
+func TestPaloAltoSyncHACablesOptInByDefault(t *testing.T) {
+	haOpXML := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>active</state><priority>100</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority><serial-num>SER-C2</serial-num>
+  </peer-info>
+</group>`
+	haCfgXML := `<enabled>yes</enabled>
+<group><group-id>1</group-id><mode><active-passive/></mode></group>
+<interface><ha1><port>ha1-a</port></ha1></interface>`
+
+	fw := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-c1</devicename><serial>SER-C1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haOpXML,
+		haCfgXML,
+	)
+	fb, srv := newFakeNetboxForHA(t)
+	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SystemInfo = fw.SystemInfo
+	if err := pas.initHAInfo(fw); err != nil {
+		t.Fatalf("initHAInfo() error = %v", err)
+	}
+	if err := pas.Sync(nbi); err != nil {
+		t.Fatalf("Sync() error = %v", err)
+	}
+	if fb.creates[string(constants.VirtualChassisAPIPath)] != 1 {
+		t.Fatalf("expected 1 VirtualChassis even with SyncHACables=false")
+	}
+	if fb.creates[string(constants.CablesAPIPath)] != 0 {
+		t.Errorf("expected 0 cables when SyncHACables is false (default), got %d",
+			fb.creates[string(constants.CablesAPIPath)])
+	}
+}
+
+func TestPaloAltoSameDescriptionCreatesDistinctVirtualChassis(t *testing.T) {
+	haCfg := `<enabled>yes</enabled><group><group-id>1</group-id><description>Production</description>` +
+		`<mode><active-passive/></mode></group>`
+	haParis := `<enabled>yes</enabled><group><mode>Active-Passive</mode>` +
+		`<local-info><state>active</state><group>1</group></local-info>` +
+		`<peer-info><conn-status>up</conn-status><state>passive</state><serial-num>PAR-2</serial-num></peer-info></group>`
+	haLyon := `<enabled>yes</enabled><group><mode>Active-Passive</mode>` +
+		`<local-info><state>active</state><group>1</group></local-info>` +
+		`<peer-info><conn-status>up</conn-status><state>passive</state><serial-num>LYO-2</serial-num></peer-info></group>`
+
+	fwParis := newFakePaloAltoFirewall(
+		t, `<devicename>fw-paris</devicename><serial>PAR-1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haParis, haCfg,
+	)
+	fwLyon := newFakePaloAltoFirewall(
+		t, `<devicename>fw-lyon</devicename><serial>LYO-1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haLyon, haCfg,
+	)
+	fb, srv := newFakeNetboxForHA(t)
+	pasParis, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-paris")
+	pasParis.SystemInfo = fwParis.SystemInfo
+	if err := pasParis.initHAInfo(fwParis); err != nil {
+		t.Fatal(err)
+	}
+	if err := pasParis.Sync(nbi); err != nil {
+		t.Fatal(err)
+	}
+
+	pasLyon := &PaloAltoSource{}
+	pasLyon.Logger = pasParis.Logger
+	pasLyon.Ctx = context.WithValue(t.Context(), constants.CtxSourceKey, "pa-lyon")
+	pasLyon.SourceConfig = &parser.SourceConfig{Name: "pa-lyon", HostSiteRelations: utils.RegexRelations{}}
+	pasLyon.SourceNameTag = pasParis.SourceNameTag
+	pasLyon.SourceTypeTag = pasParis.SourceTypeTag
+	pasLyon.SystemInfo = fwLyon.SystemInfo
+	if err := pasLyon.initHAInfo(fwLyon); err != nil {
+		t.Fatal(err)
+	}
+	if err := pasLyon.Sync(nbi); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(fb.store[string(constants.VirtualChassisAPIPath)]) != 2 {
+		t.Fatalf("expected 2 distinct VCs for same description 'Production', got %d",
+			len(fb.store[string(constants.VirtualChassisAPIPath)]))
+	}
+	if pasParis.NBVirtualChassis.ID == pasLyon.NBVirtualChassis.ID {
+		t.Error("Paris and Lyon HA pairs collided into the same VirtualChassis")
+	}
+}
+
+func TestPaloAltoHAOpErrorDoesNotBlockSyncAndPreservesVC(t *testing.T) {
+	haOpXML := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>active</state><priority>100</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority><serial-num>SER-E2</serial-num>
+  </peer-info>
+</group>`
+	fwOK := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-err</devicename><serial>SER-E1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haOpXML,
+		`not-found`,
+	)
+	fb, srv := newFakeNetboxForHA(t)
+	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SystemInfo = fwOK.SystemInfo
+	if err := pas.initHAInfo(fwOK); err != nil {
+		t.Fatal(err)
+	}
+	if err := pas.Sync(nbi); err != nil {
+		t.Fatal(err)
+	}
+	vcID := pas.NBVirtualChassis.ID
+
+	fwDenied := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-err</devicename><serial>SER-E1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		`error`,
+		`not-found`,
+	)
+	pas2, nbi2 := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas2.SystemInfo = fwDenied.SystemInfo
+	if err := pas2.initHAInfo(fwDenied); err != nil {
+		t.Fatalf("initHAInfo() must not fail source on HA op error, got %v", err)
+	}
+	fb.patches = make(map[string][]map[string]any)
+	if err := pas2.Sync(nbi2); err != nil {
+		t.Fatalf("Sync() after HA op error failed: %v", err)
+	}
+	if pas2.NBFirewall.VirtualChassis == nil || pas2.NBFirewall.VirtualChassis.ID != vcID {
+		t.Errorf("expected VC %d preserved after HA op error, got %+v", vcID, pas2.NBFirewall.VirtualChassis)
+	}
+}
+
+func TestPaloAltoFailoverToPassiveSingleSourceDoesNotOrphanIPs(t *testing.T) {
+	haActive := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>active</state><priority>100</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>passive</state><priority>200</priority><serial-num>SER-F2</serial-num>
+  </peer-info>
+</group>`
+	fwActive := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-f1</devicename><serial>SER-F1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haActive,
+		`not-found`,
+	)
+	_, srv := newFakeNetboxForHA(t)
+	pas, nbi := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas.SystemInfo = fwActive.SystemInfo
+	if err := pas.initHAInfo(fwActive); err != nil {
+		t.Fatal(err)
+	}
+	pas.AggregateIfaces = []aggregate.Entry{
+		{Name: "ae1", Mode: aggregate.ModeLayer3, StaticIps: []string{"198.51.100.2/24"}},
+	}
+	pas.Ifaces = map[string]eth.Entry{
+		"ethernet1/1": {Name: "ethernet1/1", StaticIps: []string{"198.51.100.1/24"}},
+	}
+	if err := pas.Sync(nbi); err != nil {
+		t.Fatalf("Sync(active) error = %v", err)
+	}
+
+	haStandbyXML := `<enabled>yes</enabled>
+<group>
+  <mode>Active-Passive</mode>
+  <local-info><state>passive</state><priority>100</priority><group>1</group></local-info>
+  <peer-info>
+    <conn-status>up</conn-status><state>active</state><priority>200</priority><serial-num>SER-F2</serial-num>
+  </peer-info>
+</group>`
+	fwPassive := newFakePaloAltoFirewall(
+		t,
+		`<devicename>fw-f1</devicename><serial>SER-F1</serial><model>PA-440</model><sw-version>11.1.0</sw-version>`,
+		haStandbyXML,
+		`not-found`,
+	)
+	pas2, nbi2 := newTestPaloAltoAndInventory(t, srv.URL, "pa-src")
+	pas2.SystemInfo = fwPassive.SystemInfo
+	if err := pas2.initHAInfo(fwPassive); err != nil {
+		t.Fatal(err)
+	}
+	pas2.AggregateIfaces = pas.AggregateIfaces
+	pas2.Ifaces = pas.Ifaces
+	if err := pas2.Sync(nbi2); err != nil {
+		t.Fatalf("Sync(passive) error = %v", err)
+	}
+	if len(nbi2.OrphanManager.Items[constants.IPAddressesAPIPath]) != 0 {
+		t.Errorf("failover to passive must not orphan existing dataplane IPs, got %v",
+			nbi2.OrphanManager.Items[constants.IPAddressesAPIPath])
+	}
+	if len(nbi2.OrphanManager.Items[constants.PrefixesAPIPath]) != 0 {
+		t.Errorf("failover to passive must not orphan existing prefixes, got %v",
+			nbi2.OrphanManager.Items[constants.PrefixesAPIPath])
 	}
 }
 

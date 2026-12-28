@@ -367,6 +367,29 @@ func TestClearMembershipSkipsManualVirtualChassis(t *testing.T) {
 	}
 }
 
+func TestGetUniqueDeviceBySerialAmbiguous(t *testing.T) {
+	f, srv := newFakeHANetbox(t)
+	ssotTag := map[string]any{"id": 1, "name": constants.SsotTagName, "slug": "netbox-ssot"}
+	f.devices[71] = map[string]any{
+		"id":     71,
+		"name":   "fw-dup-1",
+		"site":   map[string]any{"id": 10, "name": "dc1"},
+		"serial": "DUP-SER",
+		"tags":   []any{ssotTag},
+	}
+	f.devices[72] = map[string]any{
+		"id":     72,
+		"name":   "fw-dup-2",
+		"site":   map[string]any{"id": 10, "name": "dc1"},
+		"serial": "DUP-SER",
+		"tags":   []any{ssotTag},
+	}
+	nbi := newTestHAInventory(t, srv.URL, false, []string{"pa-src"})
+	if dev, ok, ambiguous := nbi.GetUniqueDeviceBySerial("DUP-SER"); dev != nil || ok || !ambiguous {
+		t.Fatalf("GetUniqueDeviceBySerial(DUP-SER) = (%v, %v, %v), want (nil, false, true)", dev, ok, ambiguous)
+	}
+}
+
 func TestCableSymmetricMatchingAndManualProtection(t *testing.T) {
 	f, srv := newFakeHANetbox(t)
 	f.cables[70] = map[string]any{
