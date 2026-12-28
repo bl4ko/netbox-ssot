@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/PaloAltoNetworks/pango"
+	"github.com/PaloAltoNetworks/pango/netw/interface/aggregate"
 	"github.com/PaloAltoNetworks/pango/netw/interface/eth"
 	"github.com/PaloAltoNetworks/pango/netw/interface/subinterface/layer3"
 	"github.com/PaloAltoNetworks/pango/netw/routing/router"
@@ -73,8 +74,21 @@ func (pas *PaloAltoSource) initInterfaces(c *pango.Firewall) error {
 		if err != nil {
 			return fmt.Errorf("layer 3 subinterfaces: %s", err)
 		}
-		pas.Iface2SubIfaces[ethInterface.Name] = make([]layer3.Entry, 0, len(subInterfaces))
 		pas.Iface2SubIfaces[ethInterface.Name] = subInterfaces
+	}
+	pas.AggregateIfaces, err = c.Network.AggregateInterface.GetAll()
+	if err != nil {
+		return fmt.Errorf("get aggregate interfaces: %w", err)
+	}
+	for _, iface := range pas.AggregateIfaces {
+		if iface.Mode != aggregate.ModeLayer3 || iface.Name == "" {
+			continue
+		}
+		subInterfaces, err := c.Network.Layer3Subinterface.GetAll(layer3.AggregateInterface, iface.Name)
+		if err != nil {
+			return fmt.Errorf("layer 3 subinterfaces for %s: %w", iface.Name, err)
+		}
+		pas.Iface2SubIfaces[iface.Name] = subInterfaces
 	}
 	return nil
 }

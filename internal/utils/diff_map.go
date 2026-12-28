@@ -24,6 +24,30 @@ type IDObject struct {
 	ID int `json:"id"`
 }
 
+func HasPriorityOver(newObj, existingObj interface{}, source2priority map[string]int) bool {
+	newObject := reflect.ValueOf(newObj)
+	existingObject := reflect.ValueOf(existingObj)
+	if !newObject.IsValid() || !existingObject.IsValid() {
+		return true
+	}
+	if newObject.Kind() == reflect.Pointer {
+		if newObject.IsNil() {
+			return true
+		}
+		newObject = newObject.Elem()
+	}
+	if existingObject.Kind() == reflect.Pointer {
+		if existingObject.IsNil() {
+			return true
+		}
+		existingObject = existingObject.Elem()
+	}
+	if newObject.Kind() != reflect.Struct || existingObject.Kind() != reflect.Struct {
+		return true
+	}
+	return hasPriorityOver(newObject, existingObject, source2priority)
+}
+
 func hasPriorityOver(newObj, existingObj reflect.Value, source2priority map[string]int) bool {
 	newObjCustomFields := newObj.FieldByName("CustomFields")
 	existingObjCustomFields := existingObj.FieldByName("CustomFields")

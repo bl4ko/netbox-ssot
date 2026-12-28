@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/PaloAltoNetworks/pango"
+	"github.com/PaloAltoNetworks/pango/netw/interface/aggregate"
 	"github.com/PaloAltoNetworks/pango/netw/interface/eth"
 	"github.com/PaloAltoNetworks/pango/netw/interface/subinterface/layer3"
 	"github.com/PaloAltoNetworks/pango/netw/routing/router"
@@ -27,6 +28,7 @@ type PaloAltoSource struct {
 	Iface2SecurityZone  map[string]string
 	Iface2VirtualRouter map[string]string
 	Ifaces              map[string]eth.Entry
+	AggregateIfaces     []aggregate.Entry
 	Iface2SubIfaces     map[string][]layer3.Entry
 	VirtualRouters      map[string]router.Entry
 	ArpData             []ArpEntry
