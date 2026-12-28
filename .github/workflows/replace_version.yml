@@ -6,6 +6,7 @@ on:
       - "v*.*.*"
 jobs:
   replace_version:
+    environment: main
     runs-on: ubuntu-latest
     steps:
       - name: Generate GitHub App token

@@ -4,6 +4,7 @@ on:
 
 jobs:
   release:
+    environment: main
     runs-on: ubuntu-latest
     steps:
       - name: Generate GitHub App token
