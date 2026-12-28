@@ -100,7 +100,7 @@ Objects tagged with `netbox-ssot` are tracked. After sync, unvisited objects are
 
 - Paginated fetch: 250 items/page, offset-based
 - Bulk delete: batches of 50
-- Auth: `Authorization: Token <API_TOKEN>`
+- Auth: `Authorization: Token <API_TOKEN>` (v1) or `Authorization: Bearer <API_TOKEN>` (v2, auto-detected via `nbt_` prefix)
 - Configurable timeout (default 15s), optional TLS cert validation, custom CA support
 - Requires Netbox >= 4.2.0
 

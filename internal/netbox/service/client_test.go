@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 
@@ -180,6 +181,72 @@ func TestNetboxAPI_doRequest(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("NetboxAPI.doRequest() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestNetboxClient_AuthorizationHeader(t *testing.T) {
+	v2Sample := v2AuthPrefix + "key.val"
+	midSample := "custom-" + v2AuthPrefix + "val"
+	tests := []struct {
+		name       string
+		apiToken   string
+		wantHeader string
+	}{
+		{
+			name:       "v1 token uses Token scheme",
+			apiToken:   "legacy-v1-token-value",
+			wantHeader: "Token legacy-v1-token-value",
+		},
+		{
+			name:       "v2 token with nbt_ prefix uses Bearer scheme",
+			apiToken:   v2Sample,
+			wantHeader: "Bearer " + v2Sample,
+		},
+		{
+			name:       "token containing nbt_ not at prefix uses Token scheme",
+			apiToken:   midSample,
+			wantHeader: "Token " + midSample,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var receivedAuth string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				receivedAuth = r.Header.Get("Authorization")
+				w.WriteHeader(http.StatusOK)
+				_, _ = io.WriteString(w, MockVersionResponseJSON)
+			}))
+			defer srv.Close()
+
+			client, err := NewNetboxClient(
+				&logger.Logger{Logger: log.Default()},
+				srv.URL,
+				tt.apiToken,
+				false,
+				constants.DefaultAPITimeout,
+				"",
+				false,
+			)
+			if err != nil {
+				t.Fatalf("NewNetboxClient() error = %v", err)
+			}
+
+			if got := client.authorizationHeader(); got != tt.wantHeader {
+				t.Errorf("authorizationHeader() = %q, want %q", got, tt.wantHeader)
+			}
+
+			resp, err := client.doRequest(http.MethodGet, "/api/status/", nil)
+			if err != nil {
+				t.Fatalf("doRequest() error = %v", err)
+			}
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("doRequest() status = %d, want %d", resp.StatusCode, http.StatusOK)
+			}
+			if receivedAuth != tt.wantHeader {
+				t.Errorf("Authorization header = %q, want %q", receivedAuth, tt.wantHeader)
 			}
 		})
 	}

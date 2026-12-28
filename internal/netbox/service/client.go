@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +26,10 @@ type NetboxClient struct {
 	nextFakeIDLock sync.Mutex
 }
 
-const dryRunFakeIDStart = 100_000_000
+const (
+	dryRunFakeIDStart = 100_000_000
+	v2AuthPrefix      = "nbt_"
+)
 
 type APIResponse struct {
 	StatusCode int
@@ -64,6 +68,13 @@ func (api *NetboxClient) generateFakeID() int {
 	return int(id)
 }
 
+func (api *NetboxClient) authorizationHeader() string {
+	if strings.HasPrefix(api.APIToken, v2AuthPrefix) {
+		return "Bearer " + api.APIToken
+	}
+	return "Token " + api.APIToken
+}
+
 func (api *NetboxClient) doRequest(
 	method string,
 	path string,
@@ -80,8 +91,8 @@ func (api *NetboxClient) doRequest(
 		return nil, err
 	}
 
-	req.Header.Add("Authorization", "Token "+api.APIToken)
-	req.Header.Add("Content-Type", "application/json")
+	req.Header.Set("Authorization", api.authorizationHeader())
+	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := api.HTTPClient.Do(req)
 	if err != nil {
