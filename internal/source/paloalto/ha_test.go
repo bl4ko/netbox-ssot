@@ -150,9 +150,12 @@ func newFakeNetboxForHA(t *testing.T) (*fakeNetboxForHA, *httptest.Server) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if errMsg := fb.validateDeviceVCPosition(r.URL.Path, 0, body); errMsg != "" {
+			if errPayload := fb.validateDeviceVCPosition(r.URL.Path, 0, body); errPayload != nil {
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, errMsg)
+				if err := json.NewEncoder(w).Encode(errPayload); err != nil {
+					t.Errorf("encode POST error %s: %v", r.URL.Path, err)
+				}
 				return
 			}
 			fb.nextID++
@@ -174,9 +177,12 @@ func newFakeNetboxForHA(t *testing.T) (*fakeNetboxForHA, *httptest.Server) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if errMsg := fb.validateDevicePatch(r.URL.Path, body); errMsg != "" {
+			if errPayload := fb.validateDevicePatch(r.URL.Path, body); errPayload != nil {
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, errMsg)
+				if err := json.NewEncoder(w).Encode(errPayload); err != nil {
+					t.Errorf("encode PATCH error %s: %v", r.URL.Path, err)
+				}
 				return
 			}
 			fb.patches[r.URL.Path] = append(fb.patches[r.URL.Path], body)
@@ -253,30 +259,37 @@ func (fb *fakeNetboxForHA) hydrateObject(collection string, body map[string]any)
 	}
 }
 
-func (fb *fakeNetboxForHA) validateDevicePatch(path string, body map[string]any) string {
+func (fb *fakeNetboxForHA) validateDevicePatch(path string, body map[string]any) map[string][]string {
 	if !strings.HasPrefix(path, string(constants.DevicesAPIPath)) {
-		return ""
+		return nil
 	}
 	idStr := strings.Trim(strings.TrimPrefix(path, string(constants.DevicesAPIPath)), "/")
 	devID, err := strconv.Atoi(idStr)
 	if err != nil {
-		return ""
+		return nil
 	}
 	if vcVal, hasVC := body["virtual_chassis"]; hasVC {
 		newVCID := extractFakeRefID(vcVal)
 		for vcID, vc := range fb.store[string(constants.VirtualChassisAPIPath)] {
 			if extractFakeRefID(vc["master"]) == devID && newVCID != vcID {
-				return `{"virtual_chassis":["Device cannot be removed from virtual chassis ` +
-					`because it is currently designated as its master."]}`
+				return map[string][]string{
+					"virtual_chassis": {
+						"Device cannot be removed from virtual chassis because it is currently designated as its master.",
+					},
+				}
 			}
 		}
 	}
 	return fb.validateDeviceVCPosition(string(constants.DevicesAPIPath), devID, body)
 }
 
-func (fb *fakeNetboxForHA) validateDeviceVCPosition(path string, selfID int, body map[string]any) string {
+func (fb *fakeNetboxForHA) validateDeviceVCPosition(
+	path string,
+	selfID int,
+	body map[string]any,
+) map[string][]string {
 	if path != string(constants.DevicesAPIPath) {
-		return ""
+		return nil
 	}
 	var vcID, vcPos int
 	if selfID != 0 {
@@ -292,17 +305,21 @@ func (fb *fakeNetboxForHA) validateDeviceVCPosition(path string, selfID int, bod
 		vcPos = extractFakeInt(posVal)
 	}
 	if vcID == 0 || vcPos == 0 {
-		return ""
+		return nil
 	}
 	for otherID, other := range fb.store[string(constants.DevicesAPIPath)] {
 		if otherID == selfID {
 			continue
 		}
 		if extractFakeRefID(other["virtual_chassis"]) == vcID && extractFakeInt(other["vc_position"]) == vcPos {
-			return `{"non_field_errors":["Device with this Virtual chassis and VC position already exists."]}`
+			return map[string][]string{
+				"non_field_errors": {
+					"Device with this Virtual chassis and VC position already exists.",
+				},
+			}
 		}
 	}
-	return ""
+	return nil
 }
 
 func extractFakeInt(raw any) int {

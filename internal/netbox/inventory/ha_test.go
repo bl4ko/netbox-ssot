@@ -85,9 +85,12 @@ func newFakeHANetbox(t *testing.T) (*fakeHANetbox, *httptest.Server) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if errMsg := f.validateDevicePatch(r.URL.Path, body); errMsg != "" {
+			if errPayload := f.validateDevicePatch(r.URL.Path, body); errPayload != nil {
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, errMsg)
+				if err := json.NewEncoder(w).Encode(errPayload); err != nil {
+					t.Errorf("encode PATCH error %s: %v", r.URL.Path, err)
+				}
 				return
 			}
 			f.patches[r.URL.Path] = append(f.patches[r.URL.Path], body)
@@ -151,27 +154,30 @@ func normalizeResponseBody(path string, body map[string]any) {
 	}
 }
 
-func (f *fakeHANetbox) validateDevicePatch(path string, body map[string]any) string {
+func (f *fakeHANetbox) validateDevicePatch(path string, body map[string]any) map[string][]string {
 	if !strings.HasPrefix(path, string(constants.DevicesAPIPath)) {
-		return ""
+		return nil
 	}
 	vcVal, hasVC := body["virtual_chassis"]
 	if !hasVC {
-		return ""
+		return nil
 	}
 	idStr := strings.Trim(strings.TrimPrefix(path, string(constants.DevicesAPIPath)), "/")
 	devID, err := strconv.Atoi(idStr)
 	if err != nil {
-		return ""
+		return nil
 	}
 	newVCID := extractRefID(vcVal)
 	for vcID, vc := range f.vcs {
 		if extractRefID(vc["master"]) == devID && newVCID != vcID {
-			return `{"virtual_chassis":["Device cannot be removed from virtual chassis ` +
-				`because it is currently designated as its master."]}`
+			return map[string][]string{
+				"virtual_chassis": {
+					"Device cannot be removed from virtual chassis because it is currently designated as its master.",
+				},
+			}
 		}
 	}
-	return ""
+	return nil
 }
 
 func extractRefID(raw any) int {
@@ -217,7 +223,7 @@ func (f *fakeHANetbox) applyPatch(path string, body map[string]any) map[string]a
 	return stored
 }
 
-func newTestHAInventory(t *testing.T, srvURL string, dryRun bool, sourcePriority []string) *NetboxInventory {
+func newTestHAInventory(t *testing.T, srvURL string, sourcePriority []string) *NetboxInventory {
 	t.Helper()
 	u, err := url.Parse(srvURL)
 	if err != nil {
@@ -239,7 +245,7 @@ func newTestHAInventory(t *testing.T, srvURL string, dryRun bool, sourcePriority
 		APIToken:       "token",
 		Timeout:        constants.DefaultAPITimeout,
 		SourcePriority: sourcePriority,
-	}, dryRun)
+	}, false)
 	if err := nbi.Init(); err != nil {
 		t.Fatalf("nbi.Init() failed: %v", err)
 	}
@@ -268,7 +274,7 @@ func TestVirtualChassisAndClearMembership(t *testing.T) {
 		"custom_fields":   map[string]any{"source": "pa-src", "ha_state": "active", "orphan_last_seen": nil},
 	}
 
-	nbi := newTestHAInventory(t, srv.URL, false, []string{"pa-src"})
+	nbi := newTestHAInventory(t, srv.URL, []string{"pa-src"})
 	ctx := nbi.Ctx
 
 	if dev, ok := nbi.GetDeviceBySerial("ser-001"); !ok || dev.ID != 60 {
@@ -347,7 +353,7 @@ func TestClearMembershipSkipsManualVirtualChassis(t *testing.T) {
 		"custom_fields":   map[string]any{"source": "pa-src", "orphan_last_seen": nil},
 	}
 
-	nbi := newTestHAInventory(t, srv.URL, false, []string{"pa-src"})
+	nbi := newTestHAInventory(t, srv.URL, []string{"pa-src"})
 	dev, err := nbi.AddDevice(nbi.Ctx, &objects.Device{
 		Name:         "fw-manual",
 		Site:         &objects.Site{NetboxObject: objects.NetboxObject{ID: 10}},
@@ -384,7 +390,7 @@ func TestGetUniqueDeviceBySerialAmbiguous(t *testing.T) {
 		"serial": "DUP-SER",
 		"tags":   []any{ssotTag},
 	}
-	nbi := newTestHAInventory(t, srv.URL, false, []string{"pa-src"})
+	nbi := newTestHAInventory(t, srv.URL, []string{"pa-src"})
 	if dev, ok, ambiguous := nbi.GetUniqueDeviceBySerial("DUP-SER"); dev != nil || ok || !ambiguous {
 		t.Fatalf("GetUniqueDeviceBySerial(DUP-SER) = (%v, %v, %v), want (nil, false, true)", dev, ok, ambiguous)
 	}
@@ -405,7 +411,7 @@ func TestCableSymmetricMatchingAndManualProtection(t *testing.T) {
 		"tags": []any{},
 	}
 
-	nbi := newTestHAInventory(t, srv.URL, false, []string{"pa-src"})
+	nbi := newTestHAInventory(t, srv.URL, []string{"pa-src"})
 	ctx := nbi.Ctx
 
 	termA := []objects.CableTermination{{ObjectType: constants.ContentTypeDcimInterface, ObjectID: 201}}

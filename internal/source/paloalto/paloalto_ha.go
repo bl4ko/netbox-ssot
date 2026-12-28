@@ -630,100 +630,57 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 	}
 	peer := pas.HAInfo.Peer
 
-	if !pas.SourceConfig.IgnoreSerialNumbers && peer.Serial != "" {
-		existing, ok, ambiguous := nbi.GetUniqueDeviceBySerial(peer.Serial)
-		if ambiguous {
-			pas.Logger.Warningf(
-				pas.Ctx,
-				"multiple NetBox devices share HA peer serial %s; skipping peer device update",
-				peer.Serial,
-			)
-			nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
-			return nil
-		}
-		if ok && existing.ID != pas.NBFirewall.ID {
-			updated, err := pas.updateExistingPeerDevice(nbi, existing)
-			if err != nil {
-				return err
-			}
-			pas.NBPeerFirewall = updated
-			if pas.isPeerUnreachable() {
-				pas.Logger.Debugf(
-					pas.Ctx,
-					"HA peer %s has conn_status=%q; retaining existing peer objects in VirtualChassis ID %d",
-					updated.Name,
-					pas.HAInfo.ConnStatus,
-					pas.NBVirtualChassis.ID,
-				)
-				nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
-			}
-			return pas.syncHAPeerManagementInterface(nbi, updated, peer.MgmtIP)
-		}
+	if handled, err := pas.trySyncExistingPeerBySerial(nbi, peer); handled || err != nil {
+		return err
 	}
+	return pas.createHAPeerDevice(nbi, peer)
+}
 
+func (pas *PaloAltoSource) trySyncExistingPeerBySerial(
+	nbi *inventory.NetboxInventory,
+	peer HAMemberInfo,
+) (bool, error) {
+	if pas.SourceConfig.IgnoreSerialNumbers || peer.Serial == "" {
+		return false, nil
+	}
+	existing, ok, ambiguous := nbi.GetUniqueDeviceBySerial(peer.Serial)
+	if ambiguous {
+		pas.Logger.Warningf(
+			pas.Ctx,
+			"multiple NetBox devices share HA peer serial %s; skipping peer device update",
+			peer.Serial,
+		)
+		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
+		return true, nil
+	}
+	if !ok || existing.ID == pas.NBFirewall.ID {
+		return false, nil
+	}
+	updated, err := pas.updateExistingPeerDevice(nbi, existing)
+	if err != nil {
+		return true, err
+	}
+	pas.NBPeerFirewall = updated
+	pas.retainPeerIfUnreachable(nbi, updated.Name)
+	return true, pas.syncHAPeerManagementInterface(nbi, updated, peer.MgmtIP)
+}
+
+func (pas *PaloAltoSource) createHAPeerDevice(
+	nbi *inventory.NetboxInventory,
+	peer HAMemberInfo,
+) error {
 	peerName := peer.Hostname
 	if peerName == "" {
 		peerName = fmt.Sprintf("%s-peer", pas.NBFirewall.Name)
 	}
 
-	manufacturer, err := nbi.AddManufacturer(pas.Ctx, &objects.Manufacturer{
-		Name: "Palo Alto",
-		Slug: utils.Slugify("Palo Alto"),
-	})
+	peerDeviceType, peerPlatform, err := pas.resolvePeerHardware(nbi, peer)
 	if err != nil {
-		return fmt.Errorf("add peer manufacturer: %w", err)
+		return err
 	}
-
-	peerDeviceType := pas.NBFirewall.DeviceType
-	if peer.Model != "" {
-		peerDeviceType, err = nbi.AddDeviceType(pas.Ctx, &objects.DeviceType{
-			Manufacturer: manufacturer,
-			Model:        peer.Model,
-			Slug:         utils.Slugify(manufacturer.Name + peer.Model),
-		})
-		if err != nil {
-			return fmt.Errorf("add peer device type: %w", err)
-		}
-	}
-
-	peerPlatform := pas.NBFirewall.Platform
-	if peer.SWVersion != "" {
-		platformName := fmt.Sprintf("PAN-OS %s", peer.SWVersion)
-		peerPlatform, err = nbi.AddPlatform(pas.Ctx, &objects.Platform{
-			Name:         platformName,
-			Slug:         utils.Slugify(platformName),
-			Manufacturer: manufacturer,
-		})
-		if err != nil {
-			return fmt.Errorf("add peer platform: %w", err)
-		}
-	}
-
-	peerSite, err := common.MatchHostToSite(pas.Ctx, nbi, peerName, pas.SourceConfig.HostSiteRelations)
+	peerSite, peerTenant, peerRole, err := pas.resolvePeerRelations(nbi, peerName)
 	if err != nil {
-		return fmt.Errorf("match peer %s to site: %w", peerName, err)
-	}
-	if peerSite == nil || (len(pas.SourceConfig.HostSiteRelations) == 0 && pas.NBFirewall.Site != nil) {
-		peerSite = pas.NBFirewall.Site
-	}
-
-	peerTenant, err := common.MatchHostToTenant(pas.Ctx, nbi, peerName, pas.SourceConfig.HostTenantRelations)
-	if err != nil {
-		return fmt.Errorf("match peer %s to tenant: %w", peerName, err)
-	}
-	if peerTenant == nil {
-		peerTenant = pas.NBFirewall.Tenant
-	}
-
-	peerRole := pas.NBFirewall.DeviceRole
-	if len(pas.SourceConfig.HostRoleRelations) > 0 {
-		matchedRole, roleErr := common.MatchHostToRole(pas.Ctx, nbi, peerName, pas.SourceConfig.HostRoleRelations)
-		if roleErr != nil {
-			return fmt.Errorf("match peer %s to role: %w", peerName, roleErr)
-		}
-		if matchedRole != nil {
-			peerRole = matchedRole
-		}
+		return err
 	}
 
 	var peerSerial string
@@ -767,17 +724,94 @@ func (pas *PaloAltoSource) syncHAPeerDevice(nbi *inventory.NetboxInventory) erro
 		return fmt.Errorf("add HA peer device %s: %w", peerName, err)
 	}
 	pas.NBPeerFirewall = peerDevice
-	if pas.isPeerUnreachable() {
-		pas.Logger.Debugf(
-			pas.Ctx,
-			"HA peer %s has conn_status=%q; retaining existing peer objects in VirtualChassis ID %d",
-			peerDevice.Name,
-			pas.HAInfo.ConnStatus,
-			pas.NBVirtualChassis.ID,
-		)
-		nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
-	}
+	pas.retainPeerIfUnreachable(nbi, peerDevice.Name)
 	return pas.syncHAPeerManagementInterface(nbi, peerDevice, peer.MgmtIP)
+}
+
+func (pas *PaloAltoSource) resolvePeerHardware(
+	nbi *inventory.NetboxInventory,
+	peer HAMemberInfo,
+) (*objects.DeviceType, *objects.Platform, error) {
+	manufacturer, err := nbi.AddManufacturer(pas.Ctx, &objects.Manufacturer{
+		Name: "Palo Alto",
+		Slug: utils.Slugify("Palo Alto"),
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("add peer manufacturer: %w", err)
+	}
+
+	peerDeviceType := pas.NBFirewall.DeviceType
+	if peer.Model != "" {
+		peerDeviceType, err = nbi.AddDeviceType(pas.Ctx, &objects.DeviceType{
+			Manufacturer: manufacturer,
+			Model:        peer.Model,
+			Slug:         utils.Slugify(manufacturer.Name + peer.Model),
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("add peer device type: %w", err)
+		}
+	}
+
+	peerPlatform := pas.NBFirewall.Platform
+	if peer.SWVersion != "" {
+		platformName := fmt.Sprintf("PAN-OS %s", peer.SWVersion)
+		peerPlatform, err = nbi.AddPlatform(pas.Ctx, &objects.Platform{
+			Name:         platformName,
+			Slug:         utils.Slugify(platformName),
+			Manufacturer: manufacturer,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("add peer platform: %w", err)
+		}
+	}
+	return peerDeviceType, peerPlatform, nil
+}
+
+func (pas *PaloAltoSource) resolvePeerRelations(
+	nbi *inventory.NetboxInventory,
+	peerName string,
+) (*objects.Site, *objects.Tenant, *objects.DeviceRole, error) {
+	peerSite, err := common.MatchHostToSite(pas.Ctx, nbi, peerName, pas.SourceConfig.HostSiteRelations)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("match peer %s to site: %w", peerName, err)
+	}
+	if peerSite == nil || (len(pas.SourceConfig.HostSiteRelations) == 0 && pas.NBFirewall.Site != nil) {
+		peerSite = pas.NBFirewall.Site
+	}
+
+	peerTenant, err := common.MatchHostToTenant(pas.Ctx, nbi, peerName, pas.SourceConfig.HostTenantRelations)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("match peer %s to tenant: %w", peerName, err)
+	}
+	if peerTenant == nil {
+		peerTenant = pas.NBFirewall.Tenant
+	}
+
+	peerRole := pas.NBFirewall.DeviceRole
+	if len(pas.SourceConfig.HostRoleRelations) > 0 {
+		matchedRole, roleErr := common.MatchHostToRole(pas.Ctx, nbi, peerName, pas.SourceConfig.HostRoleRelations)
+		if roleErr != nil {
+			return nil, nil, nil, fmt.Errorf("match peer %s to role: %w", peerName, roleErr)
+		}
+		if matchedRole != nil {
+			peerRole = matchedRole
+		}
+	}
+	return peerSite, peerTenant, peerRole, nil
+}
+
+func (pas *PaloAltoSource) retainPeerIfUnreachable(nbi *inventory.NetboxInventory, peerName string) {
+	if !pas.isPeerUnreachable() {
+		return
+	}
+	pas.Logger.Debugf(
+		pas.Ctx,
+		"HA peer %s has conn_status=%q; retaining existing peer objects in VirtualChassis ID %d",
+		peerName,
+		pas.HAInfo.ConnStatus,
+		pas.NBVirtualChassis.ID,
+	)
+	nbi.RetainVirtualChassisTree(pas.NBVirtualChassis.ID, pas.NBFirewall.ID)
 }
 
 func (pas *PaloAltoSource) syncHAPeerManagementInterface(
