@@ -440,7 +440,6 @@ func TestSyncAggregateLAGMembershipChanges(t *testing.T) {
 		"ethernet1/11": {Name: "ethernet1/11", Mode: eth.ModeLayer3},
 	}
 
-	// Pass 1: move ethernet1/5 from ae7 -> ae4; keep LAG on filtered/non-LAG/unmanaged/higher-priority interfaces.
 	if err := pas.syncInterfaces(nbi); err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +460,6 @@ func TestSyncAggregateLAGMembershipChanges(t *testing.T) {
 		}
 	}
 
-	// Pass 2: remove ethernet1/5 from ae4 -> must explicitly PATCH {"lag": null}.
 	fs.patches[21] = nil
 	pas.Ifaces["ethernet1/5"] = eth.Entry{Name: "ethernet1/5", Mode: eth.ModeLayer3}
 	if err := pas.syncInterfaces(nbi); err != nil {
@@ -479,7 +477,6 @@ func TestSyncAggregateLAGMembershipChanges(t *testing.T) {
 		t.Fatalf("ethernet1/5 LAG not cleared in inventory: %+v", eth5)
 	}
 
-	// Pass 3: unchanged -> must not emit another PATCH for ethernet1/5.
 	fs.patches[21] = nil
 	if err := pas.syncInterfaces(nbi); err != nil {
 		t.Fatal(err)
