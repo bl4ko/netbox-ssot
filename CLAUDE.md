@@ -133,6 +133,8 @@ sources:
     username: ""
     password: ""
     apiToken: ""
+    apiTokenID: ""                # proxmox only (user@realm!tokenid)
+    apiTokenSecret: ""            # proxmox only (token secret)
     httpScheme: https
     validateCert: true
     caFile: ""

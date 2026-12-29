@@ -522,3 +522,175 @@ source:
 		}
 	})
 }
+
+func TestProxmoxAuthConfig(t *testing.T) {
+	dir := t.TempDir()
+	const testFilePerm = 0o600
+
+	writeCfg := func(name, sourceYAML string) string {
+		t.Helper()
+		content := fmt.Sprintf(`
+netbox:
+  apiToken: tok
+  hostname: nb.example.com
+source:
+%s
+`, sourceYAML)
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), testFilePerm); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+		return p
+	}
+
+	t.Run("accepts valid apiTokenID and apiTokenSecret", func(t *testing.T) {
+		p := writeCfg("pve-token.yaml", `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    port: 8006
+    apiTokenID: svc@pve!netbox-ssot
+    apiTokenSecret: example-secret-value`)
+		cfg, err := ParseConfig(p)
+		if err != nil {
+			t.Fatalf("ParseConfig() error = %v", err)
+		}
+		if len(cfg.Sources) != 1 {
+			t.Fatalf("len(Sources) = %d, want 1", len(cfg.Sources))
+		}
+		got := cfg.Sources[0]
+		if got.APITokenID != "svc@pve!netbox-ssot" {
+			t.Errorf("APITokenID = %q, want %q", got.APITokenID, "svc@pve!netbox-ssot")
+		}
+		if got.APITokenSecret != "example-secret-value" {
+			t.Errorf("APITokenSecret = %q, want %q", got.APITokenSecret, "example-secret-value")
+		}
+	})
+
+	t.Run("accepts valid username and password", func(t *testing.T) {
+		p := writeCfg("pve-userpass.yaml", `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    port: 8006
+    username: svc@pve
+    password: secret`)
+		if _, err := ParseConfig(p); err != nil {
+			t.Fatalf("ParseConfig() error = %v", err)
+		}
+	})
+
+	invalidCases := []struct {
+		name        string
+		sourceYAML  string
+		expectedErr string
+	}{
+		{
+			name: "missing apiTokenSecret",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: svc@pve!netbox-ssot`,
+			expectedErr: "pve.apiTokenSecret: cannot be empty when apiTokenID is set",
+		},
+		{
+			name: "missing apiTokenID",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: cannot be empty when apiTokenSecret is set",
+		},
+		{
+			name: "invalid apiTokenID missing bang",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: svc@pve
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: must be in format 'user@realm!tokenid'",
+		},
+		{
+			name: "invalid apiTokenID missing realm",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: svc!netbox-ssot
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: must be in format 'user@realm!tokenid'",
+		},
+		{
+			name: "invalid apiTokenID empty token name",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: svc@pve!
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: must be in format 'user@realm!tokenid'",
+		},
+		{
+			name: "invalid apiTokenID contains equals",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: svc@pve!netbox-ssot=secret
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: must be in format 'user@realm!tokenid'",
+		},
+		{
+			name: "invalid apiTokenID empty user",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: "@pve!netbox-ssot"
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: must be in format 'user@realm!tokenid'",
+		},
+		{
+			name: "invalid apiTokenID empty realm",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    apiTokenID: "svc@!netbox-ssot"
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve.apiTokenID: must be in format 'user@realm!tokenid'",
+		},
+		{
+			name: "both apiToken and username/password set",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    username: svc@pve
+    password: secret
+    apiTokenID: svc@pve!netbox-ssot
+    apiTokenSecret: example-secret-value`,
+			expectedErr: "pve: cannot configure both apiTokenID/apiTokenSecret and username/password",
+		},
+		{
+			name: "missing all auth fields",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com`,
+			expectedErr: "pve.username: cannot be empty",
+		},
+		{
+			name: "missing password",
+			sourceYAML: `  - name: pve
+    type: proxmox
+    hostname: pve.example.com
+    username: svc@pve`,
+			expectedErr: "pve.password: cannot be empty",
+		},
+	}
+
+	for i, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := writeCfg(fmt.Sprintf("pve-invalid-%d.yaml", i), tc.sourceYAML)
+			_, err := ParseConfig(p)
+			if err == nil {
+				t.Fatalf("ParseConfig() error = nil, want %q", tc.expectedErr)
+			}
+			if err.Error() != tc.expectedErr {
+				t.Errorf("ParseConfig() error = %q, want %q", err.Error(), tc.expectedErr)
+			}
+		})
+	}
+}

@@ -135,6 +135,8 @@ Example configuration can be found [here](#example-config).
 | `source.username`                        | Username of the data source account.                                                                                     | all                        | str      | any                                      | ""         | Yes      |
 | `source.password`                        | Password of the data source account.                                                                                     | all                        | str      | any                                      | ""         | Yes      |
 | `source.apiToken`                        | API token of the data source account.                                                                                    | [**fortigate**]            | str      | any                                      | ""         | Yes      |
+| `source.apiTokenID`                      | Proxmox API token ID (`user@realm!tokenid`). Alternative to `username`/`password` (must be paired with `apiTokenSecret`). If *Privilege Separation* is enabled in Proxmox, grant the token at least `PVEAuditor` on `/`. | [**proxmox**] | str | `user@realm!tokenid` | "" | No |
+| `source.apiTokenSecret`                  | Proxmox API token secret (UUID). Must be paired with `apiTokenID` and cannot be combined with `username`/`password`.     | [**proxmox**]              | str      | any                                      | ""         | No       |
 | `source.validateCert`                    | Enforce TLS certificate validation.                                                                                      | all                        | bool     | [true, false]                            | false      | No       |
 | `source.tagColor`                        | TagColor for the source tag.                                                                                             | all                        | string   | any                                      | Predefined | No       |
 | `source.ignoredSubnets`                  | List of subnets, which will be ignored (e.g. IPs won't be synced).                                                       | all                        | []string | any                                      | []         | No       |
@@ -224,6 +226,9 @@ source:
     type: proxmox
     username: svc@pve
     password: changeme
+    # Or authenticate with a Proxmox API token instead of username/password:
+    # apiTokenID: svc@pve!netbox-ssot
+    # apiTokenSecret: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
     hostname: 192.168.1.254
     port: 8006
     validateCert: false

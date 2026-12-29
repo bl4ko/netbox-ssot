@@ -3,6 +3,7 @@ package proxmox
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/bl4ko/netbox-ssot/internal/netbox/inventory"
@@ -28,22 +29,37 @@ type ProxmoxSource struct {
 	NetboxNodes   map[string]*objects.Device
 }
 
-func (ps *ProxmoxSource) Init() error {
-	credentials := proxmox.Credentials{
-		Username: ps.SourceConfig.Username,
-		Password: ps.SourceConfig.Password,
+func (ps *ProxmoxSource) newProxmoxClient(httpClient *http.Client) *proxmox.Client {
+	opts := []proxmox.Option{
+		proxmox.WithHTTPClient(httpClient),
+	}
+	if ps.SourceConfig.APITokenID != "" && ps.SourceConfig.APITokenSecret != "" {
+		opts = append(opts, proxmox.WithAPIToken(
+			ps.SourceConfig.APITokenID,
+			ps.SourceConfig.APITokenSecret,
+		))
+	} else {
+		credentials := proxmox.Credentials{
+			Username: ps.SourceConfig.Username,
+			Password: ps.SourceConfig.Password,
+		}
+		opts = append(opts, proxmox.WithCredentials(&credentials))
 	}
 
-	HTTPClient, err := utils.NewHTTPClient(ps.SourceConfig.ValidateCert, ps.SourceConfig.CAFile)
+	return proxmox.NewClient(
+		fmt.Sprintf("%s://%s:%d/api2/json",
+			ps.SourceConfig.HTTPScheme, ps.SourceConfig.Hostname, ps.SourceConfig.Port),
+		opts...,
+	)
+}
+
+func (ps *ProxmoxSource) Init() error {
+	httpClient, err := utils.NewHTTPClient(ps.SourceConfig.ValidateCert, ps.SourceConfig.CAFile)
 	if err != nil {
 		return fmt.Errorf("error creating new HTTP client: %s", err)
 	}
 
-	client := proxmox.NewClient(fmt.Sprintf("%s://%s:%d/api2/json",
-		ps.SourceConfig.HTTPScheme, ps.SourceConfig.Hostname, ps.SourceConfig.Port),
-		proxmox.WithCredentials(&credentials),
-		proxmox.WithHTTPClient(HTTPClient),
-	)
+	client := ps.newProxmoxClient(httpClient)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

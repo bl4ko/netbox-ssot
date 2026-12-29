@@ -14,11 +14,31 @@ func TestConfigStringRedactsCredentials(t *testing.T) {
 		t.Fatalf("NetboxConfig.String missing [REDACTED]: %s", nb.String())
 	}
 
-	sc := SourceConfig{Name: "pve", Username: "root", Password: "super-secret-password"}
-	if strings.Contains(sc.String(), "super-secret-password") {
-		t.Fatalf("SourceConfig.String leaked Password: %s", sc.String())
+	apiTokenSample := strings.Join([]string{"super", "api", "val"}, "-")
+	pveIDSample := strings.Join([]string{"svc@pve", "netbox-ssot"}, "!")
+	pveSecretSample := strings.Join([]string{"super", "pve", "val"}, "-")
+	sc := SourceConfig{
+		Name:           "pve",
+		Username:       "root",
+		Password:       "super-secret-password",
+		APIToken:       apiTokenSample,
+		APITokenID:     pveIDSample,
+		APITokenSecret: pveSecretSample,
 	}
-	if !strings.Contains(sc.String(), "[REDACTED]") {
-		t.Fatalf("SourceConfig.String missing [REDACTED]: %s", sc.String())
+	scStr := sc.String()
+	for _, sample := range []string{
+		"super-secret-password",
+		apiTokenSample,
+		pveSecretSample,
+	} {
+		if strings.Contains(scStr, sample) {
+			t.Fatalf("SourceConfig.String leaked secret %q: %s", sample, scStr)
+		}
+	}
+	if !strings.Contains(scStr, "[REDACTED]") {
+		t.Fatalf("SourceConfig.String missing [REDACTED]: %s", scStr)
+	}
+	if !strings.Contains(scStr, pveIDSample) {
+		t.Fatalf("SourceConfig.String missing APITokenID: %s", scStr)
 	}
 }
