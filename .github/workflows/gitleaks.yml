@@ -8,4 +8,4 @@ on:
     branches: [main]
 jobs:
   scan:
-    uses: bl4ko/shared-actions/.github/workflows/gitleaks.yml@6f5be1a8fa457f80b9997748991502017b854c94 # main
+    uses: bl4ko/shared-actions/.github/workflows/gitleaks.yml@714845560fd157bc50e96d7bc7138c45dfeeff74 # main
