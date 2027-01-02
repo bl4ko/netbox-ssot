@@ -40,6 +40,34 @@ func (nbi *NetboxInventory) CreateDefaultVlanGroupForVlan(
 	return nbVlanGroup, nil
 }
 
+func (nbi *NetboxInventory) getInterfaceNameAndParentByID(interfaceID int) (string, string, bool) {
+	nbi.interfacesLock.Lock()
+	defer nbi.interfacesLock.Unlock()
+	iface := nbi.interfacesIndexByID[interfaceID]
+	if iface == nil {
+		return "", "", false
+	}
+	var parentName string
+	if iface.Device != nil {
+		parentName = iface.Device.Name
+	}
+	return iface.Name, parentName, true
+}
+
+func (nbi *NetboxInventory) getVMInterfaceNameAndParentByID(vmInterfaceID int) (string, string, bool) {
+	nbi.vmInterfacesLock.Lock()
+	defer nbi.vmInterfacesLock.Unlock()
+	iface := nbi.vmInterfacesIndexByID[vmInterfaceID]
+	if iface == nil {
+		return "", "", false
+	}
+	var parentName string
+	if iface.VM != nil {
+		parentName = iface.VM.Name
+	}
+	return iface.Name, parentName, true
+}
+
 func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 	ipAddr *objects.IPAddress,
 ) (constants.ContentType, string, string) {
@@ -49,24 +77,20 @@ func (nbi *NetboxInventory) getIndexValuesForIPAddress(
 		switch ipAddr.AssignedObjectType {
 		case constants.ContentTypeDcimInterface:
 			ipIfaceType = constants.ContentTypeDcimDevice
-			ipIface := nbi.GetInterfaceByID(ipAddr.AssignedObjectID)
-			if ipIface == nil {
+			name, parent, ok := nbi.getInterfaceNameAndParentByID(ipAddr.AssignedObjectID)
+			if !ok {
 				return "", "", ""
 			}
-			ipIfaceName = ipIface.Name
-			if ipIface.Device != nil {
-				ipIfaceParentName = ipIface.Device.Name
-			}
+			ipIfaceName = name
+			ipIfaceParentName = parent
 		case constants.ContentTypeVirtualizationVMInterface:
 			ipIfaceType = constants.ContentTypeVirtualizationVirtualMachine
-			ipIface := nbi.GetVMInterfaceByID(ipAddr.AssignedObjectID)
-			if ipIface == nil {
+			name, parent, ok := nbi.getVMInterfaceNameAndParentByID(ipAddr.AssignedObjectID)
+			if !ok {
 				return "", "", ""
 			}
-			ipIfaceName = ipIface.Name
-			if ipIface.VM != nil {
-				ipIfaceParentName = ipIface.VM.Name
-			}
+			ipIfaceName = name
+			ipIfaceParentName = parent
 		default:
 			nbi.Logger.Debugf(
 				nbi.Ctx,
@@ -89,24 +113,20 @@ func (nbi *NetboxInventory) getIndexValuesForMACAddress(
 		switch macAddr.AssignedObjectType {
 		case constants.ContentTypeDcimInterface:
 			macIfaceType = constants.ContentTypeDcimDevice
-			macIface := nbi.GetInterfaceByID(macAddr.AssignedObjectID)
-			if macIface == nil {
+			name, parent, ok := nbi.getInterfaceNameAndParentByID(macAddr.AssignedObjectID)
+			if !ok {
 				return "", "", "", nil
 			}
-			macIfaceName = macIface.Name
-			if macIface.Device != nil {
-				macIfaceParentName = macIface.Device.Name
-			}
+			macIfaceName = name
+			macIfaceParentName = parent
 		case constants.ContentTypeVirtualizationVMInterface:
 			macIfaceType = constants.ContentTypeVirtualizationVirtualMachine
-			macIface := nbi.GetVMInterfaceByID(macAddr.AssignedObjectID)
-			if macIface == nil {
+			name, parent, ok := nbi.getVMInterfaceNameAndParentByID(macAddr.AssignedObjectID)
+			if !ok {
 				return "", "", "", nil
 			}
-			macIfaceName = macIface.Name
-			if macIface.VM != nil {
-				macIfaceParentName = macIface.VM.Name
-			}
+			macIfaceName = name
+			macIfaceParentName = parent
 		default:
 			return "", "", "", fmt.Errorf(
 				"unsupported assigned object type for mac address %+v: %s",
@@ -125,6 +145,19 @@ func (nbi *NetboxInventory) verifyIPAddressIndexExists(
 ) {
 	nbi.ipAddressesLock.Lock()
 	defer nbi.ipAddressesLock.Unlock()
+	nbi.ensureIPAddressIndexExistsLocked(ifaceType, ifaceName, ifaceParentName)
+}
+
+func (nbi *NetboxInventory) ensureIPAddressIndexExistsLocked(
+	ifaceType constants.ContentType,
+	ifaceName string,
+	ifaceParentName string,
+) {
+	if nbi.ipAddressesIndex == nil {
+		nbi.ipAddressesIndex = make(
+			map[constants.ContentType]map[string]map[string]map[string]*objects.IPAddress,
+		)
+	}
 	if nbi.ipAddressesIndex[ifaceType] == nil {
 		nbi.ipAddressesIndex[ifaceType] = make(
 			map[string]map[string]map[string]*objects.IPAddress,
@@ -151,6 +184,19 @@ func (nbi *NetboxInventory) verifyMACAddressIndexExists(
 ) {
 	nbi.macAddressesLock.Lock()
 	defer nbi.macAddressesLock.Unlock()
+	nbi.ensureMACAddressIndexExistsLocked(ifaceType, ifaceName, ifaceParentName)
+}
+
+func (nbi *NetboxInventory) ensureMACAddressIndexExistsLocked(
+	ifaceType constants.ContentType,
+	ifaceName string,
+	ifaceParentName string,
+) {
+	if nbi.macAddressesIndex == nil {
+		nbi.macAddressesIndex = make(
+			map[constants.ContentType]map[string]map[string]map[string]*objects.MACAddress,
+		)
+	}
 	if nbi.macAddressesIndex[ifaceType] == nil {
 		nbi.macAddressesIndex[ifaceType] = make(
 			map[string]map[string]map[string]*objects.MACAddress,

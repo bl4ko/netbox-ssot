@@ -27,6 +27,8 @@ var Type2Path = map[reflect.Type]constants.APIPath{
 	reflect.TypeOf((*objects.Device)(nil)).Elem():               constants.DevicesAPIPath,
 	reflect.TypeOf((*objects.MACAddress)(nil)).Elem():           constants.MACAddressesAPIPath,
 	reflect.TypeOf((*objects.VirtualDeviceContext)(nil)).Elem(): constants.VirtualDeviceContextsAPIPath,
+	reflect.TypeOf((*objects.VirtualChassis)(nil)).Elem():       constants.VirtualChassisAPIPath,
+	reflect.TypeOf((*objects.Cable)(nil)).Elem():                constants.CablesAPIPath,
 	reflect.TypeOf((*objects.DeviceRole)(nil)).Elem():           constants.DeviceRolesAPIPath,
 	reflect.TypeOf((*objects.DeviceType)(nil)).Elem():           constants.DeviceTypesAPIPath,
 	reflect.TypeOf((*objects.Interface)(nil)).Elem():            constants.InterfacesAPIPath,

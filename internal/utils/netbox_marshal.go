@@ -37,14 +37,16 @@ func StructToNetboxJSONMap(obj interface{}) map[string]interface{} {
 			continue
 		}
 
+		wasPointer := false
 		if fieldValue.Kind() == reflect.Pointer {
 			if fieldValue.IsNil() {
 				continue
 			}
+			wasPointer = true
 			fieldValue = fieldValue.Elem()
 		}
 
-		if !fieldValue.IsValid() || fieldValue.IsZero() {
+		if !fieldValue.IsValid() || (!isScalarZeroPointer(wasPointer, fieldValue) && fieldValue.IsZero()) {
 			continue
 		}
 

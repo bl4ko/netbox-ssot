@@ -522,3 +522,41 @@ source:
 		}
 	})
 }
+
+func TestParseConfigSyncHACables(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "ha-cables.yaml")
+	content := `
+netbox:
+  apiToken: tok
+  hostname: nb.example.com
+source:
+  - name: pa-default
+    type: paloalto
+    hostname: pa1.example.com
+    username: admin
+    password: secret
+  - name: pa-cables
+    type: paloalto
+    hostname: pa2.example.com
+    username: admin
+    password: secret
+    syncHACables: true
+`
+	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := ParseConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("ParseConfig() error = %v", err)
+	}
+	if len(cfg.Sources) != 2 {
+		t.Fatalf("expected 2 sources, got %d", len(cfg.Sources))
+	}
+	if cfg.Sources[0].SyncHACables {
+		t.Errorf("expected pa-default SyncHACables=false by default")
+	}
+	if !cfg.Sources[1].SyncHACables {
+		t.Errorf("expected pa-cables SyncHACables=true")
+	}
+}

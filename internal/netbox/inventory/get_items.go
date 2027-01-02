@@ -206,6 +206,78 @@ func (nbi *NetboxInventory) GetDeviceByID(deviceID int) *objects.Device {
 	return nbi.devicesIndexByID[deviceID]
 }
 
+func (nbi *NetboxInventory) GetDeviceBySerial(serial string) (*objects.Device, bool) {
+	dev, ok, _ := nbi.GetUniqueDeviceBySerial(serial)
+	return dev, ok
+}
+
+func (nbi *NetboxInventory) GetUniqueDeviceBySerial(serial string) (*objects.Device, bool, bool) {
+	if serial == "" {
+		return nil, false, false
+	}
+	nbi.devicesLock.Lock()
+	defer nbi.devicesLock.Unlock()
+	var matched *objects.Device
+	for _, dev := range nbi.devicesIndexByID {
+		if strings.EqualFold(dev.SerialNumber, serial) {
+			if matched != nil {
+				return nil, false, true
+			}
+			matched = dev
+		}
+	}
+	if matched == nil {
+		return nil, false, false
+	}
+	return matched, true, false
+}
+
+func (nbi *NetboxInventory) GetVirtualChassis(name string) (*objects.VirtualChassis, bool) {
+	nbi.virtualChassisLock.Lock()
+	defer nbi.virtualChassisLock.Unlock()
+	vc, ok := nbi.virtualChassisIndexByName[name]
+	if !ok {
+		return nil, false
+	}
+	return vc, true
+}
+
+func (nbi *NetboxInventory) GetVirtualChassisByID(vcID int) (*objects.VirtualChassis, bool) {
+	nbi.virtualChassisLock.Lock()
+	defer nbi.virtualChassisLock.Unlock()
+	vc, ok := nbi.virtualChassisIndexByID[vcID]
+	if !ok {
+		return nil, false
+	}
+	return vc, true
+}
+
+func (nbi *NetboxInventory) IsVirtualChassisSSOTManaged(vcID int) bool {
+	nbi.virtualChassisLock.Lock()
+	defer nbi.virtualChassisLock.Unlock()
+	vc, ok := nbi.virtualChassisIndexByID[vcID]
+	if !ok || vc == nil {
+		return false
+	}
+	return nbi.isSSOTManaged(&vc.NetboxObject)
+}
+
+func (nbi *NetboxInventory) GetCableByTerminations(
+	a, b []objects.CableTermination,
+) (*objects.Cable, bool) {
+	if len(a) == 0 || len(b) == 0 {
+		return nil, false
+	}
+	key := cablePairKey(a, b)
+	nbi.cablesLock.Lock()
+	defer nbi.cablesLock.Unlock()
+	cable, ok := nbi.cablesIndexByKey[key]
+	if !ok {
+		return nil, false
+	}
+	return cable, true
+}
+
 func (nbi *NetboxInventory) GetVMByID(vmID int) *objects.VM {
 	nbi.vmsLock.Lock()
 	defer nbi.vmsLock.Unlock()

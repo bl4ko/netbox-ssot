@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"sync"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 	"github.com/bl4ko/netbox-ssot/internal/logger"
@@ -9,6 +10,7 @@ import (
 )
 
 type OrphanManager struct {
+	mu                   sync.Mutex
 	Items                map[constants.APIPath]map[int]objects.OrphanItem
 	OrphanObjectPriority map[int]constants.APIPath
 	Tag                  *objects.Tag
@@ -23,24 +25,26 @@ func NewOrphanManager(logger *logger.Logger) *OrphanManager {
 		2:  constants.VlansAPIPath,
 		3:  constants.IPAddressesAPIPath,
 		4:  constants.VirtualDeviceContextsAPIPath,
-		5:  constants.InterfacesAPIPath,
-		6:  constants.VMInterfacesAPIPath,
-		7:  constants.VirtualDisksAPIPath,
-		8:  constants.VirtualMachinesAPIPath,
-		9:  constants.DevicesAPIPath,
-		10: constants.PlatformsAPIPath,
-		11: constants.DeviceTypesAPIPath,
-		12: constants.ManufacturersAPIPath,
-		13: constants.DeviceRolesAPIPath,
-		14: constants.ClustersAPIPath,
-		15: constants.ClusterTypesAPIPath,
-		16: constants.ClusterGroupsAPIPath,
-		17: constants.ContactAssignmentsAPIPath,
-		18: constants.ContactsAPIPath,
-		19: constants.WirelessLANsAPIPath,
-		20: constants.WirelessLANGroupsAPIPath,
-		21: constants.MACAddressesAPIPath,
-		22: constants.VRFsAPIPath,
+		5:  constants.CablesAPIPath,
+		6:  constants.InterfacesAPIPath,
+		7:  constants.VMInterfacesAPIPath,
+		8:  constants.VirtualDisksAPIPath,
+		9:  constants.VirtualMachinesAPIPath,
+		10: constants.DevicesAPIPath,
+		11: constants.VirtualChassisAPIPath,
+		12: constants.PlatformsAPIPath,
+		13: constants.DeviceTypesAPIPath,
+		14: constants.ManufacturersAPIPath,
+		15: constants.DeviceRolesAPIPath,
+		16: constants.ClustersAPIPath,
+		17: constants.ClusterTypesAPIPath,
+		18: constants.ClusterGroupsAPIPath,
+		19: constants.ContactAssignmentsAPIPath,
+		20: constants.ContactsAPIPath,
+		21: constants.WirelessLANsAPIPath,
+		22: constants.WirelessLANGroupsAPIPath,
+		23: constants.MACAddressesAPIPath,
+		24: constants.VRFsAPIPath,
 	}
 	orphanCtx := context.WithValue(context.Background(), constants.CtxSourceKey, "orphanManager")
 
@@ -55,6 +59,8 @@ func NewOrphanManager(logger *logger.Logger) *OrphanManager {
 func (orphanManager *OrphanManager) AddItem(orphanItem objects.OrphanItem) {
 	netboxObject := orphanItem.GetNetboxObject()
 	if netboxObject.HasTagByName(constants.SsotTagName) {
+		orphanManager.mu.Lock()
+		defer orphanManager.mu.Unlock()
 		if orphanManager.Items[orphanItem.GetAPIPath()] == nil {
 			orphanManager.Items[orphanItem.GetAPIPath()] = map[int]objects.OrphanItem{}
 		}
@@ -63,5 +69,7 @@ func (orphanManager *OrphanManager) AddItem(orphanItem objects.OrphanItem) {
 }
 
 func (orphanManager *OrphanManager) RemoveItem(obj objects.OrphanItem) {
+	orphanManager.mu.Lock()
+	defer orphanManager.mu.Unlock()
 	delete(orphanManager.Items[obj.GetAPIPath()], obj.GetID())
 }

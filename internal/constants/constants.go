@@ -175,6 +175,14 @@ const (
 	CustomFieldArpEntryName        = "arp_entry"
 	CustomFieldArpEntryLabel       = "Arp Entry"
 	CustomFieldArpEntryDescription = "Was this IP collected from ARP table"
+
+	CustomFieldHAModeName        = "ha_mode"
+	CustomFieldHAModeLabel       = "HA Mode"
+	CustomFieldHAModeDescription = "High-availability mode of the virtual chassis (e.g. active-passive, active-active)"
+
+	CustomFieldHAStateName        = "ha_state"
+	CustomFieldHAStateLabel       = "HA State"
+	CustomFieldHAStateDescription = "Current high-availability state of the device (e.g. active, passive)"
 )
 
 const (
@@ -230,6 +238,8 @@ const (
 	ContentTypeDcimSite                 ContentType = "dcim.site"
 	ContentTypeDcimSiteGroup            ContentType = "dcim.sitegroup"
 	ContentTypeDcimVirtualDeviceContext ContentType = "dcim.virtualdevicecontext"
+	ContentTypeDcimVirtualChassis       ContentType = "dcim.virtualchassis"
+	ContentTypeDcimCable                ContentType = "dcim.cable"
 	ContentTypeDcimMACAddress           ContentType = "dcim.macaddress"
 
 	ContentTypeExtrasCustomField ContentType = "extras.customfield"
@@ -295,6 +305,8 @@ const (
 	ManufacturersAPIPath         APIPath = "/api/dcim/manufacturers/"
 	PlatformsAPIPath             APIPath = "/api/dcim/platforms/"
 	VirtualDeviceContextsAPIPath APIPath = "/api/dcim/virtual-device-contexts/"
+	VirtualChassisAPIPath        APIPath = "/api/dcim/virtual-chassis/"
+	CablesAPIPath                APIPath = "/api/dcim/cables/"
 
 	WirelessLANsAPIPath      APIPath = "/api/wireless/wireless-lans/"
 	WirelessLANGroupsAPIPath APIPath = "/api/wireless/wireless-lan-groups/"
@@ -326,7 +338,10 @@ const (
 	MaxVMInterfaceNameLength = 64
 	MaxVirtualDiskNameLength = 64
 
-	MaxDeviceNameLength   = 64
-	MaxSerialNumberLength = 50
-	MaxAssetTagLength     = 50
+	MaxDeviceNameLength           = 64
+	MaxSerialNumberLength         = 50
+	MaxAssetTagLength             = 50
+	MaxVirtualChassisNameLength   = 64
+	MaxVirtualChassisDomainLength = 30
+	MaxCableLabelLength           = 100
 )

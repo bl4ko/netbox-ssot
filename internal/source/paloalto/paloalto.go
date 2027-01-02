@@ -32,8 +32,12 @@ type PaloAltoSource struct {
 	Iface2SubIfaces     map[string][]layer3.Entry
 	VirtualRouters      map[string]router.Entry
 	ArpData             []ArpEntry
+	HAInfo              *HAInfo
 
-	NBFirewall *objects.Device
+	NBFirewall       *objects.Device
+	NBPeerFirewall   *objects.Device
+	NBVirtualChassis *objects.VirtualChassis
+	usingManualVC    bool
 }
 
 func (pas *PaloAltoSource) Init() error {
@@ -64,6 +68,7 @@ func (pas *PaloAltoSource) Init() error {
 	initFunctions := []func(*pango.Firewall) error{
 		pas.initArpData,
 		pas.initSystemInfo,
+		pas.initHAInfo,
 		pas.initVirtualSystems,
 		pas.initInterfaces,
 		pas.initVirtualRouters,
@@ -89,6 +94,7 @@ func (pas *PaloAltoSource) Sync(nbi *inventory.NetboxInventory) error {
 		pas.syncDevice,
 		pas.syncSecurityZones,
 		pas.syncInterfaces,
+		pas.syncHA,
 		pas.syncArpTable,
 	}
 

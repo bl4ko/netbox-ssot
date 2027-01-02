@@ -131,6 +131,7 @@ type SourceConfig struct {
 	InterfaceFilter     string               `yaml:"interfaceFilter"`
 	VlanFilter          string               `yaml:"vlanFilter"`
 	CollectArpData      bool                 `yaml:"collectArpData"`
+	SyncHACables        bool                 `yaml:"syncHACables"`
 	CAFile              string               `yaml:"caFile"`
 	KnownHostsFile      string               `yaml:"knownHostsFile"`
 	SSHConfigFile       string               `yaml:"sshConfigFile"`
@@ -196,6 +197,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		InterfaceFilter                 string               `yaml:"interfaceFilter"`
 		VlanFilter                      string               `yaml:"vlanFilter"`
 		CollectArpData                  bool                 `yaml:"collectArpData"`
+		SyncHACables                    bool                 `yaml:"syncHACables"`
 		CAFile                          string               `yaml:"caFile"`
 		KnownHostsFile                  string               `yaml:"knownHostsFile"`
 		SSHConfigFile                   string               `yaml:"sshConfigFile"`
@@ -259,6 +261,7 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	sc.InterfaceFilter = rawMarshal.InterfaceFilter
 	sc.VlanFilter = rawMarshal.VlanFilter
 	sc.CollectArpData = rawMarshal.CollectArpData
+	sc.SyncHACables = rawMarshal.SyncHACables
 	sc.CAFile = rawMarshal.CAFile
 	sc.KnownHostsFile = rawMarshal.KnownHostsFile
 	sc.SSHConfigFile = rawMarshal.SSHConfigFile

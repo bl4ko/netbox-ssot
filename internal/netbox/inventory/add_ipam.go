@@ -132,12 +132,11 @@ func (nbi *NetboxInventory) AddIPAddress(
 	newIPAddress.SetCustomField(constants.CustomFieldOrphanLastSeenName, nil)
 
 	objType, objName, ifaceName := nbi.getIndexValuesForIPAddress(newIPAddress)
-	nbi.verifyIPAddressIndexExists(objType, objName, ifaceName)
-
 	indexKey := ipAddressIndexKey(newIPAddress)
 
 	nbi.ipAddressesLock.Lock()
 	defer nbi.ipAddressesLock.Unlock()
+	nbi.ensureIPAddressIndexExistsLocked(objType, objName, ifaceName)
 
 	if _, ok := nbi.ipAddressesIndex[objType][objName][ifaceName][indexKey]; !ok && newIPAddress.VRF == nil {
 		if foundKey, foundIP := findIPAddressAcrossVRFs(
@@ -384,4 +383,66 @@ func (nbi *NetboxInventory) AddPrefix(
 		return newPrefix, nil
 	}
 	return nbi.prefixesIndexByPrefix[newPrefix.Prefix][vrfID], nil
+}
+
+type retainedPrefixKey struct {
+	prefix string
+	vrfID  int
+}
+
+func (nbi *NetboxInventory) RetainInterfaceIPs(
+	device *objects.Device,
+	iface *objects.Interface,
+	ips []string,
+) {
+	if device == nil || iface == nil || len(ips) == 0 {
+		return
+	}
+
+	var prefixesToRetain []retainedPrefixKey
+
+	nbi.ipAddressesLock.Lock()
+	ifaceIPs := nbi.ipAddressesIndex[constants.ContentTypeDcimDevice][iface.Name][device.Name]
+	for _, ipStr := range ips {
+		if ifaceIPs == nil {
+			break
+		}
+		_, foundIP := findIPAddressAcrossVRFs(ifaceIPs, ipStr)
+		if foundIP == nil {
+			_, foundIP = findIPAddressByHostAcrossVRFs(ifaceIPs, ipStr)
+		}
+		if foundIP == nil {
+			continue
+		}
+		nbi.OrphanManager.RemoveItem(foundIP)
+		prefix, _, err := utils.GetPrefixAndMaskFromIPAddress(foundIP.Address)
+		if err == nil && !utils.IsHostPrefix(prefix) {
+			vrfID := 0
+			if foundIP.VRF != nil {
+				vrfID = foundIP.VRF.ID
+			}
+			prefixesToRetain = append(prefixesToRetain, retainedPrefixKey{prefix: prefix, vrfID: vrfID})
+		}
+	}
+	nbi.ipAddressesLock.Unlock()
+
+	if len(prefixesToRetain) == 0 {
+		return
+	}
+
+	nbi.prefixesLock.Lock()
+	defer nbi.prefixesLock.Unlock()
+	for _, key := range prefixesToRetain {
+		vrfMap := nbi.prefixesIndexByPrefix[key.prefix]
+		if vrfMap == nil {
+			continue
+		}
+		if existing, ok := vrfMap[key.vrfID]; ok {
+			nbi.OrphanManager.RemoveItem(existing)
+		} else if key.vrfID == 0 {
+			if _, existing := findPrefixAcrossVRFs(vrfMap); existing != nil {
+				nbi.OrphanManager.RemoveItem(existing)
+			}
+		}
+	}
 }

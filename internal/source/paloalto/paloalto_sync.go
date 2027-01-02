@@ -107,7 +107,45 @@ func (pas *PaloAltoSource) syncDevice(nbi *inventory.NetboxInventory) error {
 		Platform:     devicePlatform,
 		SerialNumber: deviceSerialNumber,
 	}
-	NBDevice, err := nbi.AddDevice(pas.Ctx, deviceStruct)
+
+	deviceOpts := inventory.DeviceSyncOptions{
+		MatchBySerial: !pas.SourceConfig.IgnoreSerialNumbers && deviceSerialNumber != "",
+	}
+	if pas.isHAEnabled() {
+		var siteID int
+		if deviceSite != nil {
+			siteID = deviceSite.ID
+		}
+		if manualVC := pas.existingManualVirtualChassis(nbi, deviceName, siteID); manualVC != nil {
+			pas.Logger.Debugf(
+				pas.Ctx,
+				"existing VirtualChassis %s (ID %d) is not managed by netbox-ssot; preserving manual Virtual Chassis",
+				manualVC.Name,
+				manualVC.ID,
+			)
+			pas.NBVirtualChassis = manualVC
+			pas.usingManualVC = true
+		} else {
+			pas.usingManualVC = false
+			nbVC, vcErr := pas.ensureVirtualChassis(nbi, deviceName, siteID, nil)
+			if vcErr != nil {
+				return fmt.Errorf("add virtual chassis: %w", vcErr)
+			}
+			pas.NBVirtualChassis = nbVC
+			pas.reconcileExistingVCPositions(nbi, deviceName, siteID, nbVC.ID)
+			deviceStruct.VirtualChassis = nbVC
+			deviceStruct.VCPosition = pas.HAInfo.Local.VCPosition
+			deviceStruct.VCPriority = pas.HAInfo.Local.Priority
+		}
+		if pas.HAInfo.Local.State != "" {
+			deviceStruct.SetCustomField(constants.CustomFieldHAStateName, pas.HAInfo.Local.State)
+		}
+	} else if pas.isHAExplicitlyDisabled() {
+		pas.usingManualVC = false
+		deviceOpts.ClearVirtualChassis = true
+	}
+
+	NBDevice, err := nbi.AddDevice(pas.Ctx, deviceStruct, deviceOpts)
 	if err != nil {
 		return fmt.Errorf("add device: %s", err)
 	}
@@ -160,7 +198,7 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 				iface.Name,
 			)
 		}
-		pas.syncIPs(nbi, lag, iface.StaticIps, nil)
+		pas.syncDataplaneIPs(nbi, lag, iface.StaticIps, nil)
 		if err := pas.syncSubInterfaces(nbi, iface.Name, lag); err != nil {
 			return err
 		}
@@ -216,7 +254,7 @@ func (pas *PaloAltoSource) syncInterfaces(nbi *inventory.NetboxInventory) error 
 			return fmt.Errorf("add interface %s", err)
 		}
 
-		pas.syncIPs(nbi, nbIface, iface.StaticIps, nil)
+		pas.syncDataplaneIPs(nbi, nbIface, iface.StaticIps, nil)
 		if err := pas.syncSubInterfaces(nbi, iface.Name, nbIface); err != nil {
 			return err
 		}
@@ -320,11 +358,32 @@ func (pas *PaloAltoSource) syncSubInterfaces(
 		if err != nil {
 			return fmt.Errorf("add subinterface +%v: %s", interfaceStruct, err)
 		}
-		if len(subIface.StaticIps) > 0 {
-			pas.syncIPs(nbi, nbSubIface, subIface.StaticIps, subIfaceVlan)
-		}
+		pas.syncDataplaneIPs(nbi, nbSubIface, subIface.StaticIps, subIfaceVlan)
 	}
 	return nil
+}
+
+func (pas *PaloAltoSource) syncDataplaneIPs(
+	nbi *inventory.NetboxInventory,
+	nbIface *objects.Interface,
+	ips []string,
+	prefixVlan *objects.Vlan,
+) {
+	if len(ips) == 0 {
+		return
+	}
+	if pas.shouldSyncDataplaneIPs() {
+		pas.syncIPs(nbi, nbIface, ips, prefixVlan)
+		return
+	}
+	pas.Logger.Debugf(
+		pas.Ctx,
+		"skipping dataplane IP sync on %s (ha_state=%s); retaining existing IPs on interface %s",
+		pas.NBFirewall.Name,
+		pas.HAInfo.Local.State,
+		nbIface.Name,
+	)
+	nbi.RetainInterfaceIPs(pas.NBFirewall, nbIface, ips)
 }
 
 func (pas *PaloAltoSource) syncIPs(
