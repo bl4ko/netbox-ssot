@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/bl4ko/netbox-ssot/internal/constants"
 	"github.com/bl4ko/netbox-ssot/internal/utils"
@@ -123,6 +124,8 @@ type SourceConfig struct {
 	Username            string               `yaml:"username"`
 	Password            string               `yaml:"password"`
 	APIToken            string               `yaml:"apiToken"`
+	APITokenID          string               `yaml:"apiTokenID"`
+	APITokenSecret      string               `yaml:"apiTokenSecret"`
 	ValidateCert        bool                 `yaml:"validateCert"`
 	Tag                 string               `yaml:"tag"`
 	TagColor            string               `yaml:"tagColor"`
@@ -186,6 +189,8 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 		Username                        string               `yaml:"username"`
 		Password                        string               `yaml:"password"`
 		APIToken                        string               `yaml:"apiToken"`
+		APITokenID                      string               `yaml:"apiTokenID"`
+		APITokenSecret                  string               `yaml:"apiTokenSecret"`
 		ValidateCert                    bool                 `yaml:"validateCert"`
 		Tag                             string               `yaml:"tag"`
 		TagColor                        string               `yaml:"tagColor"`
@@ -249,6 +254,8 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 	sc.Username = rawMarshal.Username
 	sc.Password = rawMarshal.Password
 	sc.APIToken = rawMarshal.APIToken
+	sc.APITokenID = rawMarshal.APITokenID
+	sc.APITokenSecret = rawMarshal.APITokenSecret
 	sc.ValidateCert = rawMarshal.ValidateCert
 	sc.Tag = rawMarshal.Tag
 	sc.TagColor = rawMarshal.TagColor
@@ -321,7 +328,8 @@ func (sc *SourceConfig) UnmarshalYAML(unmarshal func(interface{}) error) error {
 func (sc SourceConfig) String() string {
 	return fmt.Sprintf(
 		"SourceConfig{Name: %s, Type: %s, HTTPScheme: %s, Hostname: %s, Port: %d, "+
-			"Username: %s, Password: %s, PermittedSubnets: %v, ValidateCert: %t, "+
+			"Username: %s, Password: %s, APIToken: %s, APITokenID: %s, APITokenSecret: %s, "+
+			"PermittedSubnets: %v, ValidateCert: %t, "+
 			"Tag: %s, TagColor: %s, AssignDomainName: %s, VlanPrefix: %s, "+
 			"clusterGroupName: %s, DatacenterClusterGroupRelations: %s, "+
 			"HostSiteRelations: %v, ClusterSiteRelations: %v, ClusterTenantRelations: %v, "+
@@ -334,6 +342,9 @@ func (sc SourceConfig) String() string {
 		sc.Port,
 		sc.Username,
 		redactSecret(sc.Password),
+		redactSecret(sc.APIToken),
+		sc.APITokenID,
+		redactSecret(sc.APITokenSecret),
 		sc.IgnoredSubnets,
 		sc.ValidateCert,
 		sc.Tag,
@@ -555,6 +566,9 @@ func validateSourceType(externalSource *SourceConfig) error {
 }
 
 func validateSourceAuth(externalSource *SourceConfig) error {
+	if externalSource.Type == constants.Proxmox {
+		return validateProxmoxAuth(externalSource)
+	}
 	tokenOnlySources := externalSource.Type == constants.Fortigate ||
 		externalSource.Type == constants.HetznerCloud
 	if externalSource.APIToken == "" && tokenOnlySources {
@@ -571,6 +585,51 @@ func validateSourceAuth(externalSource *SourceConfig) error {
 		return fmt.Errorf("%s.password: cannot be empty", externalSource.Name)
 	}
 	return nil
+}
+
+func validateProxmoxAuth(externalSource *SourceConfig) error {
+	hasTokenID := externalSource.APITokenID != ""
+	hasTokenSecret := externalSource.APITokenSecret != ""
+	hasTokenAuth := hasTokenID || hasTokenSecret
+	hasUserPass := externalSource.Username != "" || externalSource.Password != ""
+
+	if hasTokenAuth && hasUserPass {
+		return fmt.Errorf(
+			"%s: cannot configure both apiTokenID/apiTokenSecret and username/password",
+			externalSource.Name,
+		)
+	}
+	if hasTokenAuth {
+		if !hasTokenID {
+			return fmt.Errorf("%s.apiTokenID: cannot be empty when apiTokenSecret is set", externalSource.Name)
+		}
+		if !hasTokenSecret {
+			return fmt.Errorf("%s.apiTokenSecret: cannot be empty when apiTokenID is set", externalSource.Name)
+		}
+		if !isValidProxmoxTokenID(externalSource.APITokenID) {
+			return fmt.Errorf("%s.apiTokenID: must be in format 'user@realm!tokenid'", externalSource.Name)
+		}
+		return nil
+	}
+	if externalSource.Username == "" {
+		return fmt.Errorf("%s.username: cannot be empty", externalSource.Name)
+	}
+	if externalSource.Password == "" {
+		return fmt.Errorf("%s.password: cannot be empty", externalSource.Name)
+	}
+	return nil
+}
+
+func isValidProxmoxTokenID(tokenID string) bool {
+	if strings.ContainsAny(tokenID, " \t\r\n=") {
+		return false
+	}
+	userRealm, tokenName, hasBang := strings.Cut(tokenID, "!")
+	if !hasBang || tokenName == "" || strings.Contains(tokenName, "!") {
+		return false
+	}
+	user, realm, hasAt := strings.Cut(userRealm, "@")
+	return hasAt && user != "" && realm != ""
 }
 
 func validateSourceFiles(externalSource *SourceConfig) error {

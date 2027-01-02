@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -518,4 +520,162 @@ func TestSyncNodeNetworksInterfaceAttributes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProxmoxInitAuthentication(t *testing.T) {
+	t.Run("api token authentication", func(t *testing.T) {
+		pveID := strings.Join([]string{"svc@pve", "netbox-ssot"}, "!")
+		pveVal := strings.Join([]string{"example", "test", "value"}, "-")
+		wantAuth := "PVEAPIToken=" + pveID + "=" + pveVal
+		var ticketCalled atomic.Bool
+		var authChecks atomic.Int32
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api2/json/access/ticket" {
+				ticketCalled.Store(true)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			if got := r.Header.Get("Authorization"); got != wantAuth {
+				t.Errorf("%s Authorization = %q, want %q", r.URL.Path, got, wantAuth)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			authChecks.Add(1)
+			switch r.URL.Path {
+			case "/api2/json/cluster/status":
+				writeProxmoxTestJSON(t, w, http.StatusOK, map[string]any{
+					"data": []map[string]any{
+						{"id": "cluster", "name": "pve-cluster", "type": "cluster"},
+					},
+				})
+			case "/api2/json/nodes":
+				writeProxmoxTestJSON(t, w, http.StatusOK, map[string]any{"data": []any{}})
+			default:
+				t.Errorf("unexpected request path: %s", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		u, err := url.Parse(srv.URL)
+		if err != nil {
+			t.Fatalf("parse server url: %v", err)
+		}
+		port, err := strconv.Atoi(u.Port())
+		if err != nil {
+			t.Fatalf("parse server port: %v", err)
+		}
+		l, err := logger.New("", logger.ERROR)
+		if err != nil {
+			t.Fatalf("logger: %v", err)
+		}
+
+		ps := &ProxmoxSource{
+			Config: common.Config{
+				Logger: l,
+				Ctx:    context.WithValue(context.Background(), constants.CtxSourceKey, "pve-token"),
+				SourceConfig: &parser.SourceConfig{
+					Name:           "pve-token",
+					HTTPScheme:     parser.HTTP,
+					Hostname:       u.Hostname(),
+					Port:           port,
+					APITokenID:     pveID,
+					APITokenSecret: pveVal,
+					ValidateCert:   false,
+				},
+			},
+		}
+
+		if err := ps.Init(); err != nil {
+			t.Fatalf("Init() error = %v", err)
+		}
+		if ticketCalled.Load() {
+			t.Fatal("expected /access/ticket not to be called when using API token")
+		}
+		if authChecks.Load() < 2 {
+			t.Fatalf("expected at least 2 authenticated requests, got %d", authChecks.Load())
+		}
+		if ps.Cluster == nil || ps.Cluster.Name != "pve-cluster" {
+			t.Fatalf("Cluster = %+v, want cluster named pve-cluster", ps.Cluster)
+		}
+	})
+
+	t.Run("username and password authentication", func(t *testing.T) {
+		var ticketCalled atomic.Bool
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.Header.Get("Authorization"), "PVEAPIToken=") {
+				t.Errorf("unexpected PVEAPIToken header on credential auth: %q", r.Header.Get("Authorization"))
+			}
+			if r.URL.Path == "/api2/json/access/ticket" {
+				ticketCalled.Store(true)
+				writeProxmoxTestJSON(t, w, http.StatusOK, map[string]any{
+					"data": map[string]any{
+						"ticket":              "PVE:test-ticket",
+						"CSRFPreventionToken": "test-csrf",
+						"username":            "svc@pve",
+					},
+				})
+				return
+			}
+			if !strings.Contains(r.Header.Get("Cookie"), "PVEAuthCookie=PVE:test-ticket") {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			switch r.URL.Path {
+			case "/api2/json/cluster/status":
+				writeProxmoxTestJSON(t, w, http.StatusOK, map[string]any{
+					"data": []map[string]any{
+						{"id": "cluster", "name": "pve-cluster", "type": "cluster"},
+					},
+				})
+			case "/api2/json/nodes":
+				writeProxmoxTestJSON(t, w, http.StatusOK, map[string]any{"data": []any{}})
+			default:
+				t.Errorf("unexpected request path: %s", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		u, err := url.Parse(srv.URL)
+		if err != nil {
+			t.Fatalf("parse server url: %v", err)
+		}
+		port, err := strconv.Atoi(u.Port())
+		if err != nil {
+			t.Fatalf("parse server port: %v", err)
+		}
+		l, err := logger.New("", logger.ERROR)
+		if err != nil {
+			t.Fatalf("logger: %v", err)
+		}
+
+		ps := &ProxmoxSource{
+			Config: common.Config{
+				Logger: l,
+				Ctx:    context.WithValue(context.Background(), constants.CtxSourceKey, "pve-creds"),
+				SourceConfig: &parser.SourceConfig{
+					Name:         "pve-creds",
+					HTTPScheme:   parser.HTTP,
+					Hostname:     u.Hostname(),
+					Port:         port,
+					Username:     "svc@pve",
+					Password:     "secret",
+					ValidateCert: false,
+				},
+			},
+		}
+
+		if err := ps.Init(); err != nil {
+			t.Fatalf("Init() error = %v", err)
+		}
+		if !ticketCalled.Load() {
+			t.Fatal("expected /access/ticket to be called for username/password auth")
+		}
+		if ps.Cluster == nil || ps.Cluster.Name != "pve-cluster" {
+			t.Fatalf("Cluster = %+v, want cluster named pve-cluster", ps.Cluster)
+		}
+	})
 }
